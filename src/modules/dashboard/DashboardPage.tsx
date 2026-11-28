@@ -20,7 +20,7 @@ type Overview = {
   partial: boolean
 }
 type RecentActivity = { action: string; actor: string; actor_name?: string | null; occurred_at: string; status: string }
-type ActivitySnapshot = { todayTotal: number | null; latestQbo: RecentActivity | null }
+type ActivitySnapshot = { todayTotal: number | null; latestActivity: RecentActivity | null }
 type PeopleSnapshot = { total: number; awaiting: number; paused: number }
 
 export function DashboardPage() {
@@ -52,14 +52,14 @@ export function DashboardPage() {
     const todayStart = new Date()
     todayStart.setHours(0, 0, 0, 0)
     const todayQuery = new URLSearchParams({
-      limit: '1', scope: 'qbo_transactions', page: '1',
+      limit: '1', scope: 'completed', page: '1',
       from_at: todayStart.toISOString(), to_at: new Date().toISOString(),
     })
     Promise.all([
       apiRequest<{ total_count?: number | null }>(`/access/activity/summary?${todayQuery}`),
-      apiRequest<{ items?: RecentActivity[] }>('/access/activity/summary?limit=1&scope=qbo_transactions&page=1'),
+      apiRequest<{ items?: RecentActivity[] }>('/access/activity/summary?limit=1&scope=completed&page=1'),
     ])
-      .then(([today, qbo]) => { if (mounted) setActivitySnapshot({ todayTotal: typeof today.total_count === 'number' ? today.total_count : null, latestQbo: qbo.items?.[0] ?? null }) })
+      .then(([today, activity]) => { if (mounted) setActivitySnapshot({ todayTotal: typeof today.total_count === 'number' ? today.total_count : null, latestActivity: activity.items?.[0] ?? null }) })
       .catch(() => { if (mounted) setActivityError(true) })
     return () => { mounted = false }
   }, [canViewActivity])
@@ -147,7 +147,7 @@ export function DashboardPage() {
       {(canViewActivity || canManagePeople) && <section aria-label="Administration overview" className="space-y-3">
         <h2 className="text-lg font-semibold text-slate-900">Operations & administration</h2>
         <div className="grid gap-3 md:grid-cols-2">
-          {canViewActivity && <Link to="/access/activity" className="group min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-hq-teal/50 hover:bg-teal-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Activity aria-hidden="true" className="h-4 w-4 text-slate-600" />Activity</div>{activitySnapshot ? <><p className="mt-3 text-xl font-semibold tabular-nums text-slate-900">{activitySnapshot.todayTotal === null ? 'QBO transaction count unavailable' : activitySnapshot.todayTotal === 1 ? '1 QBO transaction today' : `${activitySnapshot.todayTotal} QBO transactions today`}</p>{activitySnapshot.latestQbo ? <p className="mt-2 min-w-0 text-sm font-medium text-slate-800">{activitySnapshot.todayTotal === 0 ? 'Most recent QBO transaction before today:' : activitySnapshot.todayTotal === null ? 'Most recent QBO transaction:' : 'Latest QBO transaction today:'} {activitySnapshot.latestQbo.action} <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-500">by <UserRound aria-hidden="true" className="h-3.5 w-3.5" />{activitySnapshot.latestQbo.actor_name || activitySnapshot.latestQbo.actor}</span></p> : <p className="mt-2 text-sm text-slate-600">No QBO transactions in the last 15 days.</p>}</> : <p className="mt-3 text-sm text-slate-600">{activityError ? 'Activity summary unavailable.' : 'Loading activity…'}</p>}</Link>}
+          {canViewActivity && <Link to="/access/activity" className="group min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-hq-teal/50 hover:bg-teal-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Activity aria-hidden="true" className="h-4 w-4 text-slate-600" />Activity</div>{activitySnapshot ? <><p className="mt-3 text-xl font-semibold tabular-nums text-slate-900">{activitySnapshot.todayTotal === null ? 'Activity count unavailable' : activitySnapshot.todayTotal === 1 ? '1 event today' : `${activitySnapshot.todayTotal} events today`}</p>{activitySnapshot.latestActivity ? <p className="mt-2 min-w-0 text-sm font-medium text-slate-800">{activitySnapshot.todayTotal === 0 ? 'Most recent activity before today:' : activitySnapshot.todayTotal === null ? 'Most recent activity:' : 'Latest activity today:'} {activitySnapshot.latestActivity.action} <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-500">by <UserRound aria-hidden="true" className="h-3.5 w-3.5" />{activitySnapshot.latestActivity.actor_name || activitySnapshot.latestActivity.actor}</span></p> : <p className="mt-2 text-sm text-slate-600">No activity in the last 15 days.</p>}</> : <p className="mt-3 text-sm text-slate-600">{activityError ? 'Activity summary unavailable.' : 'Loading activity…'}</p>}</Link>}
           {canManagePeople && <Link to="/access/users" className="group flex min-w-0 items-start gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-hq-teal/50 hover:bg-teal-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Users aria-hidden="true" className="h-4 w-4 text-slate-600" />People and access</div>{peopleSnapshot ? <><p className="mt-3 text-xl font-semibold tabular-nums text-slate-900">{peopleSnapshot.total} {peopleSnapshot.total === 1 ? 'person' : 'people'} managed</p><p className="mt-2 text-sm text-slate-700">{peopleSnapshot.awaiting} awaiting first sign-in · {peopleSnapshot.paused} paused</p></> : <p className="mt-3 text-sm text-slate-600">{peopleError ? 'People summary unavailable.' : 'Loading people…'}</p>}</div></Link>}
         </div>
       </section>}

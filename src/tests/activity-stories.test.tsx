@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { ActivityPage } from '../modules/activity/ActivityPage'
 import { ActivityPersonFilter } from '../modules/activity/ActivityPersonFilter'
 import { ActivityDateFilter } from '../modules/activity/ActivityDateFilter'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, NavLink, Route, Routes } from 'react-router-dom'
 
 const originalShowModal = HTMLDialogElement.prototype.showModal
 const originalClose = HTMLDialogElement.prototype.close
@@ -54,7 +54,7 @@ it('shows a deleted account only when it has activity in the selected view', asy
   })
   render(<MemoryRouter><ActivityPage /></MemoryRouter>)
   await screen.findByText('No activity found')
-  fireEvent.click(screen.getByRole('button', { name: 'All activity' }))
+  expect(screen.getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true')
   await waitFor(() => expect(requests.some((url) => url.includes('/access/activity/actors?scope=completed&detailed=true'))).toBe(true))
   fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'former' } })
@@ -64,6 +64,22 @@ it('shows a deleted account only when it has activity in the selected view', asy
   await waitFor(() => expect(requests.some((url) => url.includes('/access/activity/actors?scope=qbo_transactions&detailed=true'))).toBe(true))
   fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'former@example.test Deleted account' })).not.toBeInTheDocument())
+})
+
+it('returns to All activity when Activity navigation is clicked from QBO transactions', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (String(input).includes('/access/activity/actors?')) return Response.json([])
+    return Response.json({ items: [], next_cursor: null, total_count: 0 })
+  })
+  render(<MemoryRouter initialEntries={['/access/activity']}>
+    <NavLink to="/access/activity">Activity</NavLink>
+    <Routes><Route path="/access/activity" element={<ActivityPage />} /></Routes>
+  </MemoryRouter>)
+  await screen.findByText('No activity found')
+  fireEvent.click(screen.getByRole('button', { name: 'QBO transactions' }))
+  expect(screen.getByRole('button', { name: 'QBO transactions' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true'))
 })
 
 it('does not navigate to months before the visible 15-day range', () => {
@@ -128,7 +144,7 @@ it('does not offer Read as an Activity operation', async () => {
   fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
   fireEvent.click(screen.getByRole('option', { name: 'Any operation' }))
   await waitFor(() => expect(requests.at(-1)).not.toContain('category='))
-  expect(requests.at(-1)).toContain('scope=qbo_transactions&page=1')
+  expect(requests.at(-1)).toContain('scope=completed&page=1')
 })
 
 it('can clear a date filter with Any time', async () => {
