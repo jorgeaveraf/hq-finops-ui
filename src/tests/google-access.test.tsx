@@ -1627,6 +1627,32 @@ describe('Google governed access', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('Your role sets the actions available; the permissions below show where they apply.')
   })
 
+  it('calls a first invitation Invite and waits for confirmation before requesting it', async () => {
+    mockGoogleSession([{ operation: 'access.manage', client_id: null, environment: null }])
+    const baseFetch = vi.mocked(globalThis.fetch).getMockImplementation()!
+    let invitationRequests = 0
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path.endsWith('/access/users')) return Response.json([{ id: 'user-2', email: 'ana@example.test', display_name: 'Ana', role: 'Operator', status: 'active', issuer: null, sub: null }])
+      if (path.endsWith('/access/users/user-2/invitation')) {
+        invitationRequests += 1
+        expect(init?.method).toBe('POST')
+        return Response.json({ id: 'user-2', invitation_sent_at: '2026-11-28T12:00:00Z' }, { status: 202 })
+      }
+      return baseFetch(input, init)
+    })
+    await act(async () => render(<MemoryRouter initialEntries={['/access/users']}><AuthProvider><Routes><Route path="/access/users" element={<AccessAdministrationPage />} /></Routes></AuthProvider></MemoryRouter>))
+    const invite = await screen.findByRole('button', { name: 'Invite person' })
+    expect(invite).toHaveTextContent('Invite')
+    expect(invite).not.toHaveTextContent('Send')
+    fireEvent.click(invite)
+    const confirmation = screen.getByRole('dialog', { name: 'Invite person?' })
+    expect(invitationRequests).toBe(0)
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Invite person' }))
+    expect(await screen.findByText('Invitation requested.')).toBeInTheDocument()
+    expect(invitationRequests).toBe(1)
+  })
+
   it('shows an accepted invitation and requires confirmation before resending', async () => {
     mockGoogleSession([{ operation: 'access.manage', client_id: null, environment: null }])
     const baseFetch = vi.mocked(globalThis.fetch).getMockImplementation()!
@@ -1651,7 +1677,7 @@ describe('Google governed access', () => {
     expect(screen.getByText('Allowed')).toBeInTheDocument()
     expect(screen.getByText('Paused')).toBeInTheDocument()
     expect(screen.queryByText('Invitation sent')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Send invitation' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Invite person' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Resend invitation' })).toHaveClass('md:group-hover:opacity-100')
     fireEvent.click(screen.getByRole('button', { name: 'Resend invitation' }))
     expect(screen.getByRole('dialog', { name: 'Resend invitation?' })).toBeInTheDocument()
