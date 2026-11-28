@@ -1,5 +1,6 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { FilterDropdown } from '../../components/FilterDropdown'
 import { InfoTooltip } from '../../components/InfoTooltip'
 import { ActivityDateFilter } from './ActivityDateFilter'
@@ -100,9 +101,10 @@ function actorQueryFor(filters: Filters, scope: Scope) {
 
 export function ActivityPage() {
   const user = useContext(AuthContext)?.user
+  const [searchParams, setSearchParams] = useSearchParams()
   const paginationRef = useRef<HTMLElement>(null)
   const pageChangePendingRef = useRef(false)
-  const [scope, setScope] = useState<Scope>('qbo_transactions')
+  const scope: Scope = searchParams.get('scope') === 'qbo_transactions' ? 'qbo_transactions' : 'completed'
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageInput, setPageInput] = useState('1')
@@ -156,7 +158,7 @@ export function ActivityPage() {
     setPageNumber(1)
     setPageInput('1')
     setFilters(emptyFilters)
-    setScope(next)
+    setSearchParams(next === 'completed' ? {} : { scope: next })
   }
 
   const selectCategory = (category: string) => {

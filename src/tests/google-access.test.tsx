@@ -165,7 +165,7 @@ describe('Google governed access', () => {
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
       const path = String(input)
       if (path.endsWith('/access/users')) return Response.json([{ id: 'user-1', status: 'active', sub: 'owner' }, { id: 'user-2', status: 'active', sub: null }, { id: 'user-3', status: 'disabled', sub: 'paused' }])
-      if (path.includes('/access/activity/summary?') && path.includes('scope=qbo_transactions') && path.includes('from_at=')) return Response.json({ items: [], total_count: 0 })
+      if (path.includes('/access/activity/summary?') && path.includes('scope=completed') && path.includes('from_at=')) return Response.json({ items: [], total_count: 0 })
       return baseFetch(input, init)
     })
     await act(async () => render(<MemoryRouter initialEntries={['/']}><AuthProvider><Routes>
@@ -174,12 +174,12 @@ describe('Google governed access', () => {
     const overview = screen.getByRole('region', { name: 'Administration overview' })
     expect(within(overview).getByRole('link', { name: /Activity/ })).toHaveAttribute('href', '/access/activity')
     expect(within(overview).getByRole('link', { name: /People and access/ })).toHaveAttribute('href', '/access/users')
-    expect(await within(overview).findByText('0 QBO transactions today')).toBeInTheDocument()
-    const transactionCard = within(overview).getByRole('link', { name: /Activity/ })
-    expect(transactionCard).toHaveTextContent('Most recent QBO transaction before today: Created QuickBooks invoice for Allowed entity by owner@example.test')
-    expect(transactionCard).not.toHaveTextContent('Nov 15')
-    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/access/activity/summary?limit=1&scope=qbo_transactions&page=1'), expect.anything())
-    const todayRequest = vi.mocked(globalThis.fetch).mock.calls.find(([input]) => String(input).includes('/access/activity/summary?') && String(input).includes('scope=qbo_transactions') && String(input).includes('from_at='))
+    expect(await within(overview).findByText('0 events today')).toBeInTheDocument()
+    const activityCard = within(overview).getByRole('link', { name: /Activity/ })
+    expect(activityCard).toHaveTextContent('Most recent activity before today: Created QuickBooks invoice for Allowed entity by owner@example.test')
+    expect(activityCard).not.toHaveTextContent('Nov 15')
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/access/activity/summary?limit=1&scope=completed&page=1'), expect.anything())
+    const todayRequest = vi.mocked(globalThis.fetch).mock.calls.find(([input]) => String(input).includes('/access/activity/summary?') && String(input).includes('scope=completed') && String(input).includes('from_at='))
     const todayParams = new URLSearchParams(String(todayRequest?.[0]).split('?')[1])
     expect(todayParams.get('page')).toBe('1')
     expect(new Date(todayParams.get('from_at')!).getHours()).toBe(0)
@@ -195,23 +195,24 @@ describe('Google governed access', () => {
   })
 
   it.each([
-    { todayCount: 2, latest: true, expected: 'Latest QBO transaction today: Created QuickBooks invoice for Allowed entity by owner@example.test' },
-    { todayCount: 0, latest: false, expected: 'No QBO transactions in the last 15 days.' },
-  ])('labels the Activity card clearly when today has $todayCount transactions and latest is $latest', async ({ todayCount, latest, expected }) => {
+    { todayCount: 2, latest: true, expected: 'Latest activity today: Granted access to the console by Jorge Vera' },
+    { todayCount: 0, latest: false, expected: 'No activity in the last 15 days.' },
+  ])('labels the Activity card clearly when today has $todayCount events and latest is $latest', async ({ todayCount, latest, expected }) => {
     mockGoogleSession([{ operation: 'activity.read', client_id: null, environment: null }])
     const baseFetch = vi.mocked(globalThis.fetch).getMockImplementation()!
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
       const path = String(input)
-      if (path.includes('/access/activity/summary?') && path.includes('scope=qbo_transactions')) {
+      if (path.includes('/access/activity/summary?') && path.includes('scope=completed')) {
         if (path.includes('from_at=')) return Response.json({ items: [], total_count: todayCount })
         if (!latest) return Response.json({ items: [], total_count: 0 })
+        return Response.json({ items: [{ action: 'Granted access to the console', actor: 'jorge@example.test', actor_name: 'Jorge Vera', occurred_at: '2026-11-26T12:00:00Z', status: 'completed' }], total_count: 1 })
       }
       return baseFetch(input, init)
     })
     await act(async () => render(<MemoryRouter><AuthProvider><DashboardPage /></AuthProvider></MemoryRouter>))
-    await screen.findByText(`${todayCount} QBO transactions today`)
+    await screen.findByText(`${todayCount} events today`)
     const activityCard = screen.getByRole('link', { name: /Activity/ })
-    expect(activityCard).toHaveTextContent(`${todayCount} QBO transactions today`)
+    expect(activityCard).toHaveTextContent(`${todayCount} events today`)
     expect(activityCard).toHaveTextContent(expected)
     expect(activityCard).not.toHaveTextContent('Nov 15')
   })
@@ -367,9 +368,12 @@ describe('Google governed access', () => {
     fireEvent.click(accountButton)
     expect(screen.getByRole('link', { name: 'My account' })).toHaveAttribute('href', '/access')
     expect(screen.queryByRole('link', { name: 'My API keys' })).not.toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/access/activity/summary?limit=25&scope=qbo_transactions&page=1'), expect.anything())
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/access/activity/summary?limit=25&scope=completed&page=1'), expect.anything())
+    expect(screen.getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(screen.getByRole('group', { name: 'Activity view' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['All activity', 'QBO transactions'])
     expect(screen.queryByRole('button', { name: 'Filter' })).not.toBeInTheDocument()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'QBO transactions' })))
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('scope=qbo_transactions'), expect.anything())
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'All activity' })))
     expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('scope=completed'), expect.anything())
     fireEvent.click(screen.getByRole('button', { name: /^Person / }))
