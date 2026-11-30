@@ -1725,7 +1725,7 @@ describe('Google governed access', () => {
     const confirmWithInvitation = within(dialog).getByRole('button', { name: 'Confirm person' })
     expect(confirmWithInvitation.querySelector('svg.lucide-send')).not.toBeNull()
     fireEvent.click(confirmWithInvitation)
-    await screen.findByText('Person created. Invitation sent.')
+    await screen.findByText('Person created. Invitation requested.')
     const create = requests.find((request) => request.path.endsWith('/access/users') && request.init?.method === 'POST')
     expect(JSON.parse(String(create?.init?.body))).toMatchObject({ email: 'new-admin@example.test', is_super_admin: true, grants: [] })
     expect(requests.some((request) => request.path.endsWith('/access/users/new-user/invitation') && request.init?.method === 'POST')).toBe(true)
