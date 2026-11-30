@@ -479,7 +479,7 @@ export function AccessUserEditor({ user, creating = false, postDemotion = false,
         if (invite) {
           try {
             await apiRequest(`/access/users/${encodeURIComponent(created.id)}/invitation`, { method: 'POST', body: '{}' })
-            setPreview(null); setEditing(false); onSaved('Person created. Invitation sent.')
+            setPreview(null); setEditing(false); onSaved('Person created. Invitation requested.')
           } catch {
             setPreview(null); setEditing(false); onSaved('Person created, but invitation could not be confirmed. You can retry from People and access.')
           }
