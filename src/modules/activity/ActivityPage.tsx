@@ -12,6 +12,10 @@ type ActivityItem = {
   id: string
   occurred_at: string
   reference_id: string | null
+  http_status?: number | null
+  method?: string | null
+  path?: string | null
+  duration_ms?: number | null
   actor: string
   actor_name?: string | null
   key_name: string | null
@@ -25,7 +29,7 @@ type ActivityItem = {
   linked_payment_id?: string | null
   environment: string | null
   action: string
-  category: 'create' | 'update' | 'delete' | 'other'
+  category: 'create' | 'update' | 'delete' | 'read' | 'other'
   status: 'completed' | 'denied' | 'failed' | 'unknown'
 }
 
@@ -218,6 +222,7 @@ export function ActivityPage() {
                   <time className="tabular-nums" dateTime={item.occurred_at} aria-label={date.toLocaleString('en-US')}>{date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time>
                   {item.key_name && <><span aria-hidden="true">·</span><span>Using API key {item.key_name}</span></>}
                   {item.environment && <><span aria-hidden="true">·</span><span>{item.environment === 'prod' ? 'Production' : item.environment === 'sandbox' ? 'Sandbox' : item.environment}</span></>}
+                  {item.status !== 'completed' && <><span aria-hidden="true">·</span><span className="font-semibold">{item.status === 'denied' ? 'Denied' : item.status === 'failed' ? 'Failed' : 'Outcome unknown'}</span></>}
                 </div>
               </div>
             </div>
@@ -226,7 +231,10 @@ export function ActivityPage() {
               <dl className="mt-2 grid gap-x-6 gap-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
                 {item.access_changes && <div className="sm:col-span-2"><dt className="font-medium text-slate-800">Access changes</dt>{item.access_changes.length > 0 ? <dd><ul className="mt-1 list-inside list-disc space-y-1">{item.access_changes.map((change, changeIndex) => <li key={`${change}-${changeIndex}`}>{change}</li>)}</ul></dd> : <dd>No effective access change recorded.</dd>}</div>}
                 {item.action.startsWith('Updated access for ') && !item.access_changes && <div className="sm:col-span-2"><dt className="font-medium text-slate-800">Access changes</dt><dd>This older event did not retain the individual changes.</dd></div>}
-                {item.record_type && item.status !== 'completed' && <div><dt className="text-slate-500">Result</dt><dd className="font-medium text-slate-800">{item.status}</dd></div>}
+                {item.status !== 'completed' && <div><dt className="text-slate-500">Result</dt><dd className="font-medium text-slate-800">{item.status === 'unknown' ? 'Outcome unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1)}</dd></div>}
+                {item.http_status != null && <div><dt className="text-slate-500">HTTP status</dt><dd className="font-medium text-slate-800">{item.http_status}</dd></div>}
+                {item.duration_ms != null && <div><dt className="text-slate-500">Duration</dt><dd className="font-medium text-slate-800">{(item.duration_ms / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })} s</dd></div>}
+                {item.path && <div className="sm:col-span-2"><dt className="text-slate-500">Request</dt><dd className="break-all font-mono text-slate-800">{item.method} {item.path}</dd></div>}
                 {item.record_type && <div><dt className="text-slate-500">QuickBooks record</dt><dd className="font-medium text-slate-800">{item.record_type}{item.record_name ? ` · ${item.record_name}` : ''}</dd></div>}
                 {item.record_id && <div><dt className="text-slate-500">QuickBooks ID</dt><dd className="break-all font-medium text-slate-800">{item.record_id}</dd></div>}
                 {item.linked_payment_id && <div><dt className="text-slate-500">Linked payment ID</dt><dd className="break-all font-medium text-slate-800">{item.linked_payment_id}</dd></div>}
