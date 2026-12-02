@@ -351,7 +351,7 @@ describe('user-owned API keys', () => {
     expect(await screen.findByRole('dialog', { name: 'New API key secret' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
 
-    expect(screen.getByRole('button', { name: 'View access for ACME new key (ending xyz123)' })).toBeInTheDocument()
+    expect(screen.getByText('ACME new key')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Entity Any entity' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('API key created.')
   })
@@ -620,12 +620,14 @@ describe('user-owned API keys', () => {
     await act(async () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Revoke access' })).getByRole('button', { name: 'Revoke access' })))
     expect(await screen.findByText('Key revoked. Requests using it are now rejected.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Revoke access' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Key history (1)' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Key history (1)' }))
-    expect(screen.getByRole('dialog', { name: 'Key history' })).toHaveTextContent('Worker')
-    expect(screen.getByRole('dialog', { name: 'Key history' })).toHaveTextContent('Revoked')
-    fireEvent.click(screen.getByRole('dialog', { name: 'Key history' }))
-    expect(screen.queryByRole('dialog', { name: 'Key history' })).not.toBeInTheDocument()
+    const revoked = screen.getByRole('region', { name: 'Revoked API keys' })
+    const toggle = within(revoked).getByRole('button', { name: /Revoked/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(revoked).toHaveTextContent('Worker')
+    fireEvent.click(toggle)
+    expect(revoked).not.toHaveTextContent('Worker')
   }, 15000)
 
   it('rotates with a new issuance request and shows only the replacement secret', async () => {
@@ -660,7 +662,7 @@ describe('user-owned API keys', () => {
     expect(requests.some((request) => request.path.endsWith('/rotate'))).toBe(false)
   })
 
-  it('separates active keys from history and groups expiry notices', async () => {
+  it('separates active, expired, and revoked keys and groups expiry notices', async () => {
     const soon = new Date(Date.now() + 6 * 86_400_000).toISOString()
     const past = new Date(Date.now() - 86_400_000).toISOString()
     const base = { owner_user_id: 'user-1', name: 'Test', created_at: '2026-11-17T00:00:00Z', last_used_at: null, replaces_key_id: null }
@@ -683,12 +685,13 @@ describe('user-owned API keys', () => {
     expect(screen.getByRole('dialog', { name: 'Keys expiring soon' })).toHaveTextContent('Soon one')
     expect(screen.getByRole('dialog', { name: 'Keys expiring soon' })).toHaveTextContent('Soon two')
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Key history (2)' }))
-    expect(screen.getByRole('dialog', { name: 'Key history' })).toHaveTextContent('Old expiry')
-    expect(screen.getByRole('dialog', { name: 'Key history' })).toHaveTextContent('Old revoked')
+    fireEvent.click(within(screen.getByRole('region', { name: 'Expired API keys' })).getByRole('button', { name: /Expired/ }))
+    expect(screen.getByText('Old expiry')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('region', { name: 'Revoked API keys' })).getByRole('button', { name: /Revoked/ }))
+    expect(screen.getByText('Old revoked')).toBeInTheDocument()
   })
 
-  it('shows suspended keys as unusable and keeps existing permissions read-only', async () => {
+  it('shows suspended keys separately and keeps active key actions available', async () => {
     const base = { owner_user_id: 'user-1', created_at: '2026-11-17T00:00:00Z', last_used_at: null, replaces_key_id: null, expires_at: null, revoked_at: null }
     mockKeyApi([
       { ...base, id: 'suspended', name: 'Suspended integration', secret_suffix: 'susp123', status: 'suspended' },
@@ -697,22 +700,13 @@ describe('user-owned API keys', () => {
       active: [{ id: 'g1', operation: 'client.read', client_id: 'client-1', environment: null }],
     })
     await act(async () => render(<MemoryRouter initialEntries={['/access/keys']}><AuthProvider><MyApiKeysPage /></AuthProvider></MemoryRouter>))
-    fireEvent.click(screen.getByRole('button', { name: 'Key history (1)' }))
-    expect(await screen.findByText(/Inactive keys are retained for up to 7 days/)).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Key history' })).toHaveTextContent('Suspended')
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.getByText('1 entity')).toBeInTheDocument()
+    const suspended = screen.getByRole('region', { name: 'Suspended API keys' })
+    fireEvent.click(within(suspended).getByRole('button', { name: /Suspended/ }))
+    expect(suspended).toHaveTextContent('Suspended integration')
+    expect(screen.getByText('ACME Sandbox')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'API keys' })).queryByText('Never')).not.toBeInTheDocument()
-    const viewAccess = screen.getByRole('button', { name: 'View access for Active integration (ending active1)' })
-    viewAccess.focus()
-    fireEvent.click(viewAccess)
-    const detail = await screen.findByRole('dialog', { name: 'Access for Active integration' })
-    expect(within(detail).getByRole('region', { name: 'Specific entity access' })).toHaveTextContent('ACME Sandbox')
-    expect(detail).toHaveTextContent('Entity details only')
-    expect(detail).toHaveTextContent('Does not expire')
-    expect(detail).toHaveTextContent('Last used')
-    fireEvent.click(within(detail).getByRole('button', { name: 'Close key access' }))
-    expect(screen.getByRole('button', { name: 'View access for Active integration (ending active1)' })).toHaveFocus()
+    expect(screen.getByText('Active integration')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Access for Active integration' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Actions for Active integration, ending active1' })).toHaveTextContent('Manage')
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Active integration, ending active1' }))
     expect(screen.getByRole('button', { name: 'Replace key' })).toBeInTheDocument()
@@ -722,32 +716,6 @@ describe('user-owned API keys', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('button', { name: 'Replace key' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Actions for Active integration, ending active1' })).toHaveFocus()
-  })
-
-  it('refreshes key permissions before opening detail after an external downgrade', async () => {
-    mockKeyApi([{
-      id: 'key-1', owner_user_id: 'user-1', name: 'Airflow', secret_suffix: 'abc123',
-      status: 'active', created_at: '2026-11-17T00:00:00Z', last_used_at: null,
-      expires_at: null, revoked_at: null, replaces_key_id: null,
-    }])
-    const baseFetch = vi.mocked(globalThis.fetch).getMockImplementation()!
-    let grantReads = 0
-    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-      if (String(input).includes('/access/grants?api_key_id=key-1')) {
-        grantReads += 1
-        return Response.json([
-          { operation: 'client.read', client_id: 'client-1', environment: null },
-          ...(grantReads === 1 ? [{ operation: 'qbo.entity.edit', client_id: 'client-1', environment: null }] : []),
-        ])
-      }
-      return baseFetch(input, init)
-    })
-    await act(async () => render(<MemoryRouter initialEntries={['/access/keys']}><AuthProvider><MyApiKeysPage /></AuthProvider></MemoryRouter>))
-    fireEvent.click(screen.getByRole('button', { name: 'View access for Airflow (ending abc123)' }))
-    const detail = await screen.findByRole('dialog', { name: 'Access for Airflow' })
-    expect(grantReads).toBe(2)
-    expect(detail).toHaveTextContent('Entity details only')
-    expect(detail).not.toHaveTextContent('Edit QuickBooks data for entity')
   })
 
   it('filters keys by entity without an action filter or duplicate rows', async () => {
@@ -775,16 +743,52 @@ describe('user-owned API keys', () => {
     expect(screen.getByText('Split scope')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(within(screen.getByRole('region', { name: 'API keys' })).getAllByRole('listitem')).toHaveLength(5)
-    const splitScope = screen.getByRole('button', { name: 'View access for Split scope' }).closest('li') as HTMLElement
-    expect(within(splitScope).getByText('2 entities')).toBeInTheDocument()
-    expect(within(splitScope).queryByText('ACME Sandbox')).not.toBeInTheDocument()
+    const splitScope = screen.getByText('Split scope').closest('li') as HTMLElement
+    expect(within(splitScope).getByText('ACME Sandbox, Northwind')).toBeInTheDocument()
     expect(screen.queryByText(/more scopes/)).not.toBeInTheDocument()
-    fireEvent.click(within(splitScope).getByRole('button', { name: 'View access for Split scope' }))
-    const detail = await screen.findByRole('dialog', { name: 'Access for Split scope' })
-    expect(within(detail).getByRole('region', { name: 'Specific entity access' })).toHaveTextContent('ACME Sandbox')
-    expect(detail).toHaveTextContent('Northwind')
-    expect(detail).toHaveTextContent('Entity details only')
-    expect(detail).toHaveTextContent('Edit (legacy; no Read)')
+    expect(within(splitScope).getByText('Expires').compareDocumentPosition(within(splitScope).getByText('Coverage')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('applies the entity filter to active and suspended groups', async () => {
+    const base = { owner_user_id: 'user-1', secret_suffix: null, created_at: '2026-11-17T00:00:00Z', last_used_at: null, expires_at: null, revoked_at: null, replaces_key_id: null }
+    mockKeyApi([
+      { ...base, id: 'active', name: 'ACME reader', status: 'active' },
+      { ...base, id: 'suspended', name: 'Northwind reader', status: 'suspended' },
+    ], {
+      active: [{ operation: 'client.read', client_id: 'client-1', environment: null }],
+      suspended: [{ operation: 'client.read', client_id: 'client-2', environment: null }],
+    })
+    await act(async () => render(<MemoryRouter initialEntries={['/access/keys']}><AuthProvider><MyApiKeysPage /></AuthProvider></MemoryRouter>))
+    const activeGroup = screen.getByRole('region', { name: 'API keys' })
+    const suspendedGroup = screen.getByRole('region', { name: 'Suspended API keys' })
+    fireEvent.click(screen.getByRole('button', { name: 'Entity Any entity' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Northwind' }))
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 2 keys shown')
+    expect(activeGroup).toHaveTextContent('No active keys match this entity')
+    fireEvent.click(within(suspendedGroup).getByRole('button', { name: /Suspended/ }))
+    expect(suspendedGroup).toHaveTextContent('Northwind reader')
+    fireEvent.click(screen.getByRole('button', { name: 'Entity Northwind' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'ACME Sandbox' }))
+    expect(activeGroup).toHaveTextContent('ACME reader')
+    expect(suspendedGroup).not.toHaveTextContent('Northwind reader')
+  })
+
+  it('shows a compact entity summary and keeps the full list tied to its key', async () => {
+    const key = { id: 'many', owner_user_id: 'user-1', name: 'Reporting worker', secret_suffix: 'abc123', status: 'active', created_at: '2026-11-17T00:00:00Z', last_used_at: null, expires_at: null, revoked_at: null, replaces_key_id: null }
+    mockKeyApi([key], { many: Array.from({ length: 5 }, (_, index) => ({ operation: 'client.read', client_id: `client-${index + 1}`, environment: null })) })
+    await act(async () => render(<MemoryRouter initialEntries={['/access/keys']}><AuthProvider><MyApiKeysPage /></AuthProvider></MemoryRouter>))
+    const active = screen.getByRole('button', { name: /Active.*1 of 10 active/ })
+    expect(active).toHaveAttribute('aria-expanded', 'true')
+    const more = screen.getByRole('button', { name: '+3 more' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    expect(document.querySelectorAll('[role="group"][aria-label="Entities for Reporting worker"] [role="listitem"]')).toHaveLength(5)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('group', { name: 'Entities for Reporting worker' })).not.toBeInTheDocument()
+    fireEvent.click(active)
+    expect(active).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Reporting worker')).not.toBeInTheDocument()
   })
 
   it('keeps creation capped at ten while replacement remains available', async () => {
