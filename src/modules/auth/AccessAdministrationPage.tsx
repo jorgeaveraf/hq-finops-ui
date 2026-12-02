@@ -3,7 +3,8 @@ import { AccessUserEditor, type AccessUser } from './AccessUserDetailPage'
 import { Link, useSearchParams } from 'react-router-dom'
 import { apiRequest } from '../../api/finopsApi'
 import { useAuth } from './useAuth'
-import { Plus, Send } from 'lucide-react'
+import { KeyRound, Plus, Send } from 'lucide-react'
+import { PersonApiKeysModal } from './PersonApiKeysModal'
 import { InfoTooltip } from '../../components/InfoTooltip'
 
 export function AccessAdministrationPage() {
@@ -21,6 +22,7 @@ export function AccessAdministrationPage() {
   const [loading, setLoading] = useState(true)
   const [adding, setAdding] = useState(false)
   const [inviteUser, setInviteUser] = useState<AccessUser | null>(null)
+  const [keysUser, setKeysUser] = useState<AccessUser | null>(null)
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [suppressInviteHoverFor, setSuppressInviteHoverFor] = useState<string | null>(null)
@@ -64,19 +66,24 @@ export function AccessAdministrationPage() {
       <div className="divide-y divide-slate-100">{visibleUsers.map((user) => {
         const manageable = canManageUser(user)
         const canInvite = manageable && user.status === 'active' && !user.issuer && !user.sub
+        const canViewKeys = manageable && Boolean(user.sub)
         const identity = <><span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-semibold text-hq-teal">{(user.display_name || user.email).slice(0,1).toUpperCase()}</span>
           <div className="min-w-0"><p className={`break-words text-sm font-semibold text-slate-900 ${manageable ? 'group-hover:text-hq-teal' : ''}`}>{user.display_name || user.email}</p>{user.display_name && <p className="mt-0.5 break-words text-xs text-slate-500">{user.email}</p>}{user.is_super_admin_founder && <span className="mt-1 inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-hq-teal">Founder</span>}</div></>
-        return <div key={user.id} className="group grid grid-cols-2 items-center gap-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_7rem_16rem] md:gap-4">
-          {manageable ? <Link to={`/access/users?edit=${encodeURIComponent(user.id)}`} aria-label={`Change access for ${user.display_name || user.email}`} className="group col-span-2 flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal md:col-span-1">{identity}</Link>
+        return <div key={user.id} className="people-row group grid grid-cols-2 items-center gap-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_7rem_16rem] md:gap-4">
+          {manageable ? <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1"><Link to={`/access/users?edit=${encodeURIComponent(user.id)}`} aria-label={`Change access for ${user.display_name || user.email}`} className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">{identity}</Link></div>
             : <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1">{identity}</div>}
           <span className="text-sm text-slate-700"><span className="mr-1 text-xs text-slate-500 md:hidden">Role:</span>{user.is_super_admin ? 'Superadmin' : user.role}</span>
           <div className="relative flex min-w-0 items-center gap-2">
             <span className={`inline-flex shrink-0 rounded-full px-2 py-1 text-xs font-medium ${user.status !== 'active' ? 'bg-slate-100 text-slate-600' : user.sub ? 'bg-emerald-50 text-emerald-800' : 'bg-sky-50 text-sky-800'}`}><span className="md:hidden">Sign-in: </span>{user.status !== 'active' ? 'Paused' : user.sub ? 'Allowed' : 'Awaiting sign-in'}</span>
-            {canInvite && <button type="button" aria-label={user.invitation_sent_at ? 'Resend invitation' : 'Invite person'} onClick={() => { setInviteError(null); setInviteUser(user) }} className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-hq-teal hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal md:absolute md:right-0 md:opacity-0 md:transition-opacity md:focus-visible:opacity-100 ${suppressInviteHoverFor === user.id ? '' : 'md:group-hover:opacity-100'}`}><Send aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /><span>{user.invitation_sent_at ? 'Resend' : 'Invite'}</span></button>}
+            <div className="people-row-actions ml-auto flex shrink-0 items-center gap-1">
+              {canViewKeys && <button type="button" aria-label={`View API keys for ${user.display_name || user.email}`} onClick={() => setKeysUser(user)} className="icon-first-action rounded-lg px-2 text-xs font-medium text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><KeyRound aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">API keys</span></button>}
+              {canInvite && <button type="button" aria-label={user.invitation_sent_at ? 'Resend invitation' : 'Invite person'} onClick={() => { setInviteError(null); setInviteUser(user) }} className={`icon-first-action rounded-lg px-2 text-xs font-medium text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal ${suppressInviteHoverFor === user.id ? 'people-invite-suppressed' : ''}`}><Send aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">{user.invitation_sent_at ? 'Reinvite' : 'Invite'}</span></button>}
+            </div>
           </div>
         </div>})}</div>
       {!loading && !error && !visibleUsers.length && <div className="p-8 text-center"><p className="font-medium text-slate-900">No other people added yet</p><p className="mt-1 text-sm text-slate-600">Add someone to approve their Google account. Your own access is in <Link to="/access" className="font-medium text-hq-teal hover:underline">My account</Link>.</p></div>}
     </section>
+    {keysUser && <PersonApiKeysModal key={keysUser.id} user={keysUser} onClose={() => setKeysUser(null)} />}
     {adding && <AccessUserEditor key="new-person" creating user={{ id: '', email: '', display_name: null, role: 'Viewer', status: 'active', issuer: null, sub: null }} onClose={() => setAdding(false)} onSaved={(message) => { setAdding(false); setNotice(message || 'Person created.'); void loadUsers().then(setUsers).catch((err: Error) => setError(err.message)) }} onDeleted={() => setAdding(false)} />}
     {!loading && editUserId && !selectedUser && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">This person is no longer available. <button type="button" onClick={() => setSearchParams({}, { replace: true })} className="font-semibold underline">Close</button></p>}
     {selectedUser && <AccessUserEditor key={`${selectedUser.id}:${Boolean(selectedUser.is_super_admin)}`} user={selectedUser} onClose={() => setSearchParams({}, { replace: true })} onSaved={() => { if (selectedUser.status === 'disabled' && !selectedUser.sub) setSuppressInviteHoverFor(selectedUser.id); setSearchParams({}, { replace: true }); setNotice('Access updated.'); void loadUsers().then(setUsers).catch((err: Error) => setError(err.message)) }} onDeleted={() => { setSearchParams({}, { replace: true }); setNotice('Person deleted. Activity history was retained.'); void loadUsers().then(setUsers).catch((err: Error) => setError(err.message)) }} />}
