@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { FilterDropdown } from '../../components/FilterDropdown'
 import { InfoTooltip } from '../../components/InfoTooltip'
@@ -108,6 +108,8 @@ export function ActivityPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const paginationRef = useRef<HTMLElement>(null)
   const pageChangePendingRef = useRef(false)
+  const requestVersionRef = useRef(0)
+  const skipNextQueryRef = useRef<string | null>(null)
   const scope: Scope = searchParams.get('scope') === 'qbo_transactions' ? 'qbo_transactions' : 'completed'
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [pageNumber, setPageNumber] = useState(1)
@@ -115,6 +117,8 @@ export function ActivityPage() {
   const [page, setPage] = useState<ActivityPageResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const [actorRefreshVersion, setActorRefreshVersion] = useState(0)
   const [actors, setActors] = useState<ActivityActorOption[]>([])
   const totalCount = page?.total_count
   const lastPage = typeof totalCount === 'number' ? Math.max(1, Math.ceil(totalCount / pageSize)) : null
@@ -126,18 +130,25 @@ export function ActivityPage() {
       .then((value) => { if (active) setActors(value.map((item) => typeof item === 'string' ? { email: item, deleted: false } : item)) })
       .catch(() => { if (active) setActors([]) /* Activity remains usable if actor suggestions are unavailable. */ })
     return () => { active = false }
-  }, [actorQuery])
+  }, [actorQuery, actorRefreshVersion])
 
   useEffect(() => {
+    const query = queryFor(filters, scope, pageNumber)
+    if (skipNextQueryRef.current) {
+      const skip = skipNextQueryRef.current === query
+      skipNextQueryRef.current = null
+      if (skip) return
+    }
     let active = true
-    apiRequest<ActivityPageResponse>(queryFor(filters, scope, pageNumber))
-      .then((value) => { if (active) {
+    const version = ++requestVersionRef.current
+    apiRequest<ActivityPageResponse>(query)
+      .then((value) => { if (active && version === requestVersionRef.current) {
         const finalPage = typeof value.total_count === 'number' ? Math.max(1, Math.ceil(value.total_count / pageSize)) : null
         if (finalPage && pageNumber > finalPage) { setPageNumber(finalPage); setPageInput(String(finalPage)); return }
         setPage(value); setError(null)
       } })
-      .catch((cause) => { if (active) { setPage(null); setError(cause instanceof Error ? cause.message : 'Could not load Activity') } })
-      .finally(() => { if (active) setLoading(false) })
+      .catch((cause) => { if (active && version === requestVersionRef.current) { setPage(null); setError(cause instanceof Error ? cause.message : 'Could not load Activity') } })
+      .finally(() => { if (active && version === requestVersionRef.current) setLoading(false) })
     return () => { active = false }
   }, [filters, scope, pageNumber])
 
@@ -147,8 +158,33 @@ export function ActivityPage() {
     paginationRef.current?.scrollIntoView?.({ block: 'end', behavior: 'auto' })
   }, [page, loading, error])
 
+  const refreshActivity = async () => {
+    if (loading) return
+    const version = ++requestVersionRef.current
+    pageChangePendingRef.current = false
+    setLoading(true)
+    setRefreshError(null)
+    setActorRefreshVersion((current) => current + 1)
+    try {
+      const value = await apiRequest<ActivityPageResponse>(queryFor(filters, scope, 1))
+      if (version !== requestVersionRef.current) return
+      setPage(value)
+      setError(null)
+      if (pageNumber !== 1) {
+        skipNextQueryRef.current = queryFor(filters, scope, 1)
+        setPageNumber(1)
+        setPageInput('1')
+      }
+    } catch (cause) {
+      if (version === requestVersionRef.current) setRefreshError(cause instanceof Error ? cause.message : 'Could not refresh Activity')
+    } finally {
+      if (version === requestVersionRef.current) setLoading(false)
+    }
+  }
+
   const applyFilters = (next: Filters) => {
     pageChangePendingRef.current = false
+    setRefreshError(null)
     setLoading(true)
     setPageNumber(1)
     setPageInput('1')
@@ -158,6 +194,7 @@ export function ActivityPage() {
   const changeScope = (next: Scope) => {
     if (next === scope) return
     pageChangePendingRef.current = false
+    setRefreshError(null)
     setLoading(true)
     setPageNumber(1)
     setPageInput('1')
@@ -171,6 +208,7 @@ export function ActivityPage() {
 
   const changePage = (next: number) => {
     pageChangePendingRef.current = true
+    setRefreshError(null)
     setLoading(true)
     setPageNumber(next)
     setPageInput(String(next))
@@ -192,7 +230,10 @@ export function ActivityPage() {
           <button type="button" aria-pressed={scope === 'completed'} onClick={() => changeScope('completed')} className={`border-b-2 px-0.5 py-3 text-sm font-semibold ${scope === 'completed' ? 'border-hq-teal text-hq-teal' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>All activity</button>
           <button type="button" aria-pressed={scope === 'qbo_transactions'} onClick={() => changeScope('qbo_transactions')} className={`border-b-2 px-0.5 py-3 text-sm font-semibold ${scope === 'qbo_transactions' ? 'border-hq-teal text-hq-teal' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>QBO transactions</button>
         </div>
-        <span aria-live="polite" className="py-2 text-xs tabular-nums text-slate-500">{loading ? 'Updating…' : error ? 'Activity unavailable' : typeof totalCount === 'number' ? `${totalCount} ${totalCount === 1 ? 'event' : 'events'}` : `${page?.items.length ?? 0} events on this page`}</span>
+        <div className="flex items-center gap-2">
+          <span aria-live="polite" className="py-2 text-xs tabular-nums text-slate-500">{loading ? 'Updating…' : error ? 'Activity unavailable' : typeof totalCount === 'number' ? `${totalCount} ${totalCount === 1 ? 'event' : 'events'}` : `${page?.items.length ?? 0} events on this page`}</span>
+          <button type="button" aria-label="Refresh activity" disabled={loading} onClick={() => void refreshActivity()} className="icon-first-action rounded-lg px-2 text-sm font-medium text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /><span className="icon-first-label">Refresh</span></button>
+        </div>
       </div>
       <div className="grid items-end gap-3 px-4 py-3 sm:grid-cols-2 lg:grid-cols-3">
         <ActivityPersonFilter value={filters.actorEmail} actors={actors} onChange={(actorEmail) => applyFilters({...filters, actorEmail})} />
@@ -202,6 +243,7 @@ export function ActivityPage() {
       {(filters.actorEmail || filters.from || filters.category) && <div className="flex justify-end px-4 pb-3"><button type="button" onClick={() => applyFilters(emptyFilters)} className="rounded-lg px-2 py-1 text-xs font-medium text-hq-teal">Clear filters</button></div>}
     </section>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" onClick={() => applyFilters({...filters})} className="ml-2 font-semibold underline">Try again</button></p>}
+    {refreshError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Could not refresh Activity: {refreshError} <button type="button" onClick={() => void refreshActivity()} className="ml-2 font-semibold underline">Try again</button></p>}
     {loading && !page ? <p role="status" className="text-sm text-slate-600">Loading activity…</p> : error ? null : !page?.items.length ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm"><p className="font-medium text-slate-900">No activity found</p><p className="mt-1 text-slate-600">{scope === 'qbo_transactions' ? 'No QBO transactions match these filters. Check All activity.' : 'Try another person, operation, or date range.'}</p></div> : <div aria-busy={loading} aria-label="Activity history" className="rounded-xl border border-slate-200 bg-white">
       <div className={loading ? 'opacity-60' : undefined}>{page.items.map((item, index) => {
         const date = new Date(item.occurred_at)
