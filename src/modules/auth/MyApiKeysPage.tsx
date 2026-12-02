@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { Check, ChevronRight, Clock3, Copy, History, KeyRound, Plus, RotateCw, Settings2, ShieldAlert, Trash2, X } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Check, ChevronDown, ChevronRight, Clock3, Copy, KeyRound, Plus, RotateCw, Settings2, ShieldAlert, Trash2, X } from 'lucide-react'
 import { permissionName } from './accessLabels'
 import { apiRequest } from '../../api/finopsApi'
 import { useAuth } from './useAuth'
@@ -104,6 +104,61 @@ function KeyActionsMenu({ keyName, keySuffix, disabled, onReplace, onRevoke }: {
   </div>
 }
 
+function KeyCoverage({ names, allEntities, keyName, open, onToggle, onClose }: {
+  names: string[]; allEntities: boolean; keyName: string; open: boolean; onToggle: () => void; onClose: () => void
+}) {
+  const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLSpanElement>(null)
+
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !panel.current) return
+    const popover = panel.current
+    popover.showPopover?.()
+    const position = () => {
+      const bounds = trigger.current?.getBoundingClientRect()
+      if (!bounds) return
+      const width = Math.min(360, window.innerWidth - 16)
+      popover.style.width = `${width}px`
+      const height = popover.getBoundingClientRect().height
+      const left = bounds.right + width + 8 <= window.innerWidth - 8 ? bounds.right + 8 : bounds.left - width - 8
+      popover.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`
+      popover.style.top = `${Math.max(8, Math.min(bounds.top, window.innerHeight - height - 8))}px`
+    }
+    position()
+    const dismiss = (event: PointerEvent) => {
+      if (!popover.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) onClose()
+    }
+    const scroll = (event: Event) => { if (!popover.contains(event.target as Node)) onClose() }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.stopPropagation(); onClose(); trigger.current?.focus() }
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('scroll', scroll, true)
+    document.addEventListener('keydown', escape, true)
+    window.addEventListener('resize', position)
+    return () => {
+      popover.hidePopover?.()
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('scroll', scroll, true)
+      document.removeEventListener('keydown', escape, true)
+      window.removeEventListener('resize', position)
+    }
+  }, [open, onClose])
+
+  if (allEntities) return <span className="text-sm text-slate-600">All entities</span>
+  if (!names.length) return <span className="text-sm text-amber-800">No access</span>
+  if (names.length <= 3) return <span className="block truncate text-sm text-slate-600" title={names.join(', ')}>{names.join(', ')}</span>
+  return <span className="flex min-w-0 items-baseline gap-1.5 text-sm text-slate-600">
+    <span className="min-w-0 truncate" title={names.slice(0, 2).join(', ')}>{names.slice(0, 2).join(', ')}</span>
+    <button ref={trigger} type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={onToggle} className={`inline !min-h-0 shrink-0 rounded-sm bg-transparent p-0 text-xs font-medium underline underline-offset-2 hover:bg-transparent hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal ${open ? 'text-hq-teal' : 'text-slate-600'}`}>+{names.length - 2} more</button>
+    {open && <span ref={panel} id={id} role="group" aria-label={`Entities for ${keyName}`} popover="manual" className="fixed m-0 block overflow-hidden rounded-xl border border-slate-200 bg-white p-0 text-left text-slate-900 shadow-xl">
+      <span className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2"><span className="min-w-0 truncate text-xs font-semibold text-slate-700">Entities for {keyName}</span><span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">{names.length}</span></span>
+      <span className="block max-h-60 divide-y divide-slate-100 overflow-y-auto overscroll-contain px-3" role="list" aria-label={`All entities for ${keyName}`}>{names.map((name) => <span key={name} role="listitem" className="block break-words py-1.5 text-xs leading-5 text-slate-700">{name}</span>)}</span>
+    </span>}
+  </span>
+}
+
 export function MyApiKeysPage() {
   const { access, kind } = useAuth()
   const [keys, setKeys] = useState<Key[]>([])
@@ -121,12 +176,9 @@ export function MyApiKeysPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const createDialogRef = useRef<HTMLDialogElement>(null)
   const infoDialogRef = useRef<HTMLDialogElement>(null)
-  const [infoOpen, setInfoOpen] = useState<'expiring' | 'history' | null>(null)
-  const detailDialogRef = useRef<HTMLDialogElement>(null)
-  const [detailKeyId, setDetailKeyId] = useState<string | null>(null)
+  const [infoOpen, setInfoOpen] = useState<'expiring' | null>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const previousInfoFocusRef = useRef<HTMLElement | null>(null)
-  const previousDetailFocusRef = useRef<HTMLElement | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [purpose, setPurpose] = useState<'qbo' | 'entities' | null>(null)
@@ -143,6 +195,9 @@ export function MyApiKeysPage() {
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [pending, setPending] = useState<Pending>(null)
   const [entityFilter, setEntityFilter] = useState('')
+  const [activeExpanded, setActiveExpanded] = useState(true)
+  const [expandedInactiveStates, setExpandedInactiveStates] = useState<Record<string, boolean>>({})
+  const [openEntityKey, setOpenEntityKey] = useState<string | null>(null)
 
   useEffect(() => {
     const dialog = createDialogRef.current
@@ -187,20 +242,6 @@ export function MyApiKeysPage() {
     }
   }, [infoOpen])
 
-  useEffect(() => {
-    const dialog = detailDialogRef.current
-    if (!dialog) return
-    if (detailKeyId && !dialog.open) {
-      previousDetailFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      if (typeof dialog.showModal === 'function') dialog.showModal()
-      else dialog.setAttribute('open', '')
-    } else if (!detailKeyId && dialog.open) {
-      if (typeof dialog.close === 'function') dialog.close()
-      else dialog.removeAttribute('open')
-      if (previousDetailFocusRef.current?.isConnected) previousDetailFocusRef.current.focus()
-    }
-  }, [detailKeyId])
-
   const heldGrants = (access?.effective_grants ?? []).filter((grant) => !administrative.has(grant.operation) && grant.operation !== 'connection.connect')
   const superAdminGrants: GrantScope[] = access?.user.is_super_admin ? [
     { operation: 'qbo.entity.read', client_id: null, environment: null },
@@ -236,34 +277,25 @@ export function MyApiKeysPage() {
   const historicalKeys = keys.filter((key) => keyState(key) !== 'Active')
     .sort((a, b) => new Date(b.revoked_at ?? b.expires_at ?? b.created_at).getTime()
       - new Date(a.revoked_at ?? a.expires_at ?? a.created_at).getTime())
+  const inactiveGroups = ['Revoked', 'Suspended', 'Expired', 'Unavailable']
+    .map((status) => ({ status, keys: historicalKeys.filter((key) => keyState(key) === status) }))
+    .filter((group) => group.keys.length > 0)
   const expiringKeys = activeKeys.filter((key) => key.expires_at && daysUntil(key.expires_at) <= 30)
   const entityName = (clientId: string) => clients.find((client) => client.id === clientId)?.name ?? `Entity ${clientId.slice(0, 8)}`
-  const activeGrants = activeKeys.flatMap((key) => grants[key.id] ?? [])
-  const entityOptions = [...new Set(activeGrants.map((grant) => grant.client_id).filter((id): id is string => Boolean(id)))]
+  const allKeyGrants = keys.flatMap((key) => grants[key.id] ?? [])
+  const entityOptions = [...new Set(allKeyGrants.map((grant) => grant.client_id).filter((id): id is string => Boolean(id)))]
     .map((id) => ({ value: id, label: entityName(id) })).sort((a, b) => a.label.localeCompare(b.label))
-  if (activeGrants.some((grant) => grant.client_id === null)) entityOptions.unshift({ value: 'global', label: 'All-entity access' })
+  if (allKeyGrants.some((grant) => grant.client_id === null)) entityOptions.unshift({ value: 'global', label: 'All-entity access' })
   const hasFilters = Boolean(entityFilter)
   const clearFilters = () => setEntityFilter('')
-  const filteredKeys = activeKeys.filter((key) => {
+  const matchesEntityFilter = (key: Key) => {
     const assigned = grants[key.id] ?? []
-    const scoped = !entityFilter || assigned.some((grant) =>
+    return !entityFilter || assigned.some((grant) =>
       entityFilter === 'global' ? grant.client_id === null : grant.client_id === entityFilter || grant.client_id === null)
-    return scoped
-  })
-  const detailKey = keys.find((key) => key.id === detailKeyId)
-  const detailGrants = detailKey ? grants[detailKey.id] ?? [] : []
-  const detailGlobal = keyScopeLabels(detailGrants.filter((grant) => !grant.client_id).map((grant) => grant.operation))
-  const detailEntities = new Map<string, string[]>()
-  const detailConnections = new Map<string, string[]>()
-  for (const grant of detailGrants) {
-    if (!grant.client_id) continue
-    const connection = grant.operation === 'connection.connect'
-    const group = connection ? detailConnections : detailEntities
-    const scope = connection ? `${grant.client_id}|${grant.environment ?? ''}` : grant.client_id
-    const actions = group.get(scope) ?? []
-    const label = isEntityGrant(grant.operation) ? grant.operation : permissionName(grant.operation)
-    if (!actions.includes(label)) group.set(scope, [...actions, label])
   }
+  const filteredActiveKeys = activeKeys.filter(matchesEntityFilter)
+  const filteredInactiveGroups = inactiveGroups.map((group) => ({ ...group, keys: group.keys.filter(matchesEntityFilter) }))
+  const filteredCount = keys.filter(matchesEntityFilter).length
   const selectedKeys = new Set(selected)
   const selectedGrants = available.filter((grant) => selectedKeys.has(grantKey(grant)))
   const selectedForPurpose = selectedGrants.filter((grant) => purpose === 'qbo'
@@ -543,7 +575,7 @@ export function MyApiKeysPage() {
   }
 
   if (kind !== 'google') return <p className="text-sm text-slate-700">Sign in with an approved Google account to manage your keys.</p>
-  return <div className="access-view mx-auto max-w-6xl space-y-5">
+  return <div className="access-view mx-auto max-w-5xl space-y-5">
     <AccountNavigation />
     {error && !createOpen && !issued && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     {notice && !issued && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
@@ -551,34 +583,36 @@ export function MyApiKeysPage() {
     {policy && policy.active_count >= policy.active_limit && <p className="text-sm text-amber-800">{policy.active_limit}-key limit reached. Replace an existing key or revoke one you no longer use.</p>}
     <section aria-label="API keys" className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="sr-only">Your API keys</h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{policy && <span className="text-sm font-medium text-slate-700">{policy.active_count} of {policy.active_limit} active</span>}{expiringKeys.length > 0 && <button type="button" onClick={() => setInfoOpen('expiring')} className="inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-sm font-medium text-amber-800 underline decoration-amber-400 underline-offset-4 hover:text-amber-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"><Clock3 aria-hidden="true" size={16} />{expiringKeys.length} {expiringKeys.length === 1 ? 'key expires' : 'keys expire'} within 30 days</button>}</div>
+        <h1 className="text-xl font-semibold text-slate-950">Your API keys</h1>
+        {expiringKeys.length > 0 && <button type="button" onClick={() => setInfoOpen('expiring')} className="inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-sm font-medium text-amber-800 underline decoration-amber-400 underline-offset-4 hover:text-amber-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"><Clock3 aria-hidden="true" size={16} />{expiringKeys.length} {expiringKeys.length === 1 ? 'key expires' : 'keys expire'} within 30 days</button>}
         <button type="button" aria-label="Create API key" disabled={loading || busy || !sourceGrants.length || !!policy && policy.active_count >= policy.active_limit} onClick={() => { resetCreate(); if (!globalManageGrant) { choosePurpose('qbo'); setKeyStep('setup') } setCreateOpen(true) }} className="icon-first-action ml-auto rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><Plus aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Create API key</span></button>
       </div>
-      {!loading && activeKeys.length > 1 && <div className="rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-sm" aria-label="Filter API keys">
-        <div>
-          <FilterDropdown label="Entity" placeholder="All entities" value={entityFilter} options={[{ value: '', label: 'Any entity' }, ...entityOptions]} onChange={setEntityFilter} />
-        </div>
-        {hasFilters && <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600"><span role="status">{filteredKeys.length} of {activeKeys.length} keys shown</span><button type="button" onClick={clearFilters} className="icon-first-action rounded-md px-2 py-1 font-medium text-hq-teal hover:bg-teal-50"><X aria-hidden="true" size={14} /><span className="icon-first-label">Clear filters</span></button></div>}
+      {!loading && keys.length > 1 && <div className="rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-sm" aria-label="Filter API keys">
+        <FilterDropdown label="Entity" placeholder="All entities" value={entityFilter} options={[{ value: '', label: 'Any entity' }, ...entityOptions]} onChange={setEntityFilter} />
+        {hasFilters && <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600"><span role="status">{filteredCount} of {keys.length} keys shown</span><button type="button" onClick={clearFilters} className="icon-first-action rounded-md px-2 py-1 font-medium text-hq-teal hover:bg-teal-50"><X aria-hidden="true" size={14} /><span className="icon-first-label">Clear filters</span></button></div>}
       </div>}
-      {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm">Loading keys…</p> : !activeKeys.length
-        ? <div className="rounded-xl border border-slate-200 bg-white px-6 py-10 text-center shadow-soft"><KeyRound aria-hidden="true" className="mx-auto mb-3 h-7 w-7 text-slate-400" /><p className="font-semibold text-slate-900">No active keys yet</p><p className="mt-1 text-sm text-slate-600">Create a key when you are ready to connect a tool.</p></div>
-        : !filteredKeys.length ? <div className="rounded-xl border border-slate-200 bg-white px-6 py-10 text-center"><p className="font-semibold text-slate-900">No keys match these filters</p><button type="button" onClick={clearFilters} className="mt-2 text-sm font-medium text-hq-teal hover:underline">Clear filters</button></div>
-        : <div className="rounded-xl border border-slate-200 bg-white">
-          <div aria-hidden="true" className="hidden gap-4 border-b border-slate-200 bg-slate-50/60 px-5 py-2 pr-40 text-xs font-medium text-slate-500 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,.7fr)]"><span>Key</span><span>Scope</span><span>Expires</span></div>
-          <ul className="divide-y divide-slate-100">{filteredKeys.map((key) => {
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <button type="button" aria-expanded={activeExpanded} aria-controls="my-active-api-keys" onClick={() => { setOpenEntityKey(null); setActiveExpanded((value) => !value) }} className="flex w-full items-center justify-between gap-3 rounded-t-xl bg-slate-50 px-5 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-hq-teal">
+        <span className="flex items-center gap-2.5"><ChevronDown aria-hidden="true" className={`h-4 w-4 text-slate-500 transition-transform ${activeExpanded ? '' : '-rotate-90'}`} /><span className="text-sm font-semibold text-slate-900">Active</span></span>
+        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">{policy ? `${policy.active_count} of ${policy.active_limit} active` : `${activeKeys.length} active`}</span>
+      </button>
+      {activeExpanded && <div id="my-active-api-keys" className="border-t border-slate-200">
+      {loading ? <p role="status" className="p-5 text-sm">Loading keys…</p> : !activeKeys.length
+        ? <div className="px-6 py-9 text-center"><KeyRound aria-hidden="true" className="mx-auto mb-3 h-7 w-7 text-slate-400" /><p className="font-semibold text-slate-900">No active keys yet</p><p className="mt-1 text-sm text-slate-600">Create a key when you are ready to connect a tool.</p></div>
+        : !filteredActiveKeys.length ? <div className="px-6 py-9 text-center"><p className="font-semibold text-slate-900">No active keys match this entity</p></div>
+        : <div>
+          <div aria-hidden="true" className="hidden gap-4 border-b border-slate-200 bg-slate-50/40 px-5 py-2 pr-48 text-xs font-medium text-slate-500 lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,.7fr)_minmax(0,1.2fr)]"><span>Key</span><span>Expires</span><span>Coverage</span></div>
+          <ul className="divide-y divide-slate-100">{filteredActiveKeys.map((key) => {
           const assigned = grants[key.id] ?? []
           const allEntities = assigned.some((grant) => !grant.client_id)
-          const entityCount = new Set(assigned.filter((grant) => grant.client_id && grant.operation !== 'connection.connect').map((grant) => grant.client_id)).size
-          const connectionCount = new Set(assigned.filter((grant) => grant.operation === 'connection.connect').map((grant) => `${grant.client_id}|${grant.environment ?? ''}`)).size
-          const scopeSummary = [allEntities ? 'All entities' : null, entityCount ? `${entityCount} ${entityCount === 1 ? 'entity' : 'entities'}` : null, connectionCount ? `${connectionCount} ${connectionCount === 1 ? 'connection' : 'connections'}` : null].filter(Boolean).join(' · ') || 'No access'
-          return <li key={key.id} className="relative grid gap-x-4 gap-y-2 px-5 py-3 pr-16 sm:pr-40 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,.7fr)] lg:items-center">
+          const entityNames = [...new Set(assigned.map((grant) => grant.client_id).filter((id): id is string => Boolean(id)))].map(entityName).sort((a, b) => a.localeCompare(b))
+          return <li key={key.id} className="relative grid gap-x-4 gap-y-2 px-5 py-3 pr-16 sm:pr-48 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,.7fr)_minmax(0,1.2fr)] lg:items-center">
             <div className="min-w-0">
-              <button type="button" onClick={() => { void refresh().then(() => setDetailKeyId(key.id)).catch((cause) => setError(errorText(cause))) }} aria-label={`View access for ${keyIdentity(key)}`} className="group inline-flex max-w-full items-center gap-1.5 text-left text-sm font-semibold text-slate-900 hover:text-hq-teal focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><span className="truncate">{key.name}</span><ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-hq-teal" /></button>
-              <p className="mt-0.5 font-mono text-xs text-slate-500">{key.secret_suffix ? `••••${key.secret_suffix}` : 'Suffix unavailable'}</p><p className="mt-1 text-xs font-medium text-slate-500">{keyPurposeLabel(key.purpose)}</p>
+              <span className="block truncate text-sm font-semibold text-slate-900" title={key.name}>{key.name}</span>
+              <p className="mt-0.5 truncate text-xs text-slate-500"><span className="font-mono">{key.secret_suffix ? `••••${key.secret_suffix}` : 'Suffix unavailable'}</span><span className="mx-1.5">·</span>{keyPurposeLabel(key.purpose)}</p>
             </div>
-            <p className={`min-w-0 text-sm ${assigned.length ? 'text-slate-700' : 'text-amber-800'}`}><span className="mr-2 text-xs font-medium text-slate-500 lg:sr-only">Scope</span>{scopeSummary}</p>
             <p className="text-sm text-slate-700"><span className="mr-2 text-xs font-medium text-slate-500 lg:sr-only">Expires</span>{key.expires_at ? dateLabel(key.expires_at) : 'No expiry'}</p>
+            <div className="min-w-0"><span className="mr-2 text-xs font-medium text-slate-500 lg:sr-only">Coverage</span><KeyCoverage names={entityNames} allEntities={allEntities} keyName={key.name} open={openEntityKey === key.id} onToggle={() => setOpenEntityKey((current) => current === key.id ? null : key.id)} onClose={() => setOpenEntityKey(null)} /></div>
           <KeyActionsMenu keyName={key.name} keySuffix={key.secret_suffix} disabled={busy} onReplace={() => {
             if ((key.purpose ?? 'legacy_mixed') === 'legacy_mixed') {
               setNotice('Legacy mixed keys cannot be replaced as one key. Create separate QBO and entity operation keys, then update the tools that use them.')
@@ -588,37 +622,30 @@ export function MyApiKeysPage() {
           }} onRevoke={() => setPending({ kind: 'revoke', key })} />
           </li>
         })}</ul></div>}
-    </section>
-    <dialog ref={detailDialogRef} aria-label={detailKey ? `Access for ${detailKey.name}` : 'API key access'} onCancel={(event) => { event.preventDefault(); setDetailKeyId(null) }} onClick={(event) => { if (event.target === event.currentTarget) setDetailKeyId(null) }} className="fixed left-1/2 top-1/2 m-0 max-h-[85vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm">
-      {detailKey && <div>
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
-          <div className="min-w-0"><h2 className="break-words text-xl font-semibold text-slate-950">{detailKey.name}</h2><p className="mt-1 font-mono text-xs text-slate-500">{detailKey.secret_suffix ? `Key ending ${detailKey.secret_suffix}` : 'Suffix unavailable'}</p></div>
-          <button type="button" aria-label="Close key access" onClick={() => setDetailKeyId(null)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><X aria-hidden="true" size={18} /></button>
-        </div>
-        <div className="grid grid-cols-2 gap-4 border-b border-slate-200 bg-slate-50/60 px-6 py-4 text-sm"><div><p className="text-xs font-medium text-slate-500">Last used</p><p className="mt-1 font-medium text-slate-900">{detailKey.last_used_at ? dateLabel(detailKey.last_used_at) : 'Never'}</p></div><div><p className="text-xs font-medium text-slate-500">Expires</p><p className="mt-1 font-medium text-slate-900">{detailKey.expires_at ? dateLabel(detailKey.expires_at) : 'Does not expire'}</p></div></div>
-        <div className="space-y-6 px-6 py-5">
-          <p className="text-sm text-slate-600">Current permissions for this key. Access is read-only here.</p>
-          {!detailGrants.length && <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">No access assigned. This key cannot view or change information.</p>}
-          {detailGlobal.length > 0 && <section aria-label="All entities access"><h3 className="text-sm font-semibold text-slate-900">All entities</h3><p className="mt-1 text-xs text-slate-500">Current and future entities</p><p className="mt-3 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-700">{detailGlobal.join(' · ')}</p></section>}
-          {detailEntities.size > 0 && <section aria-label="Specific entity access"><h3 className="text-sm font-semibold text-slate-900">Specific entities <span className="ml-1 text-xs font-medium text-slate-500">{detailEntities.size}</span></h3><ul className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200">{[...detailEntities].sort(([a], [b]) => entityName(a).localeCompare(entityName(b))).map(([id, actions]) => <li key={id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm"><span className="font-medium text-slate-900">{entityName(id)}</span><span className="text-slate-600">{keyScopeLabels(actions).join(' · ')}</span></li>)}</ul></section>}
-          {detailConnections.size > 0 && <section aria-label="QuickBooks connection access"><h3 className="text-sm font-semibold text-slate-900">QuickBooks connections <span className="ml-1 text-xs font-medium text-slate-500">{detailConnections.size}</span></h3><ul className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200">{[...detailConnections].sort(([a], [b]) => a.localeCompare(b)).map(([scope, actions]) => { const [id, environment] = scope.split('|'); return <li key={scope} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm"><span className="font-medium text-slate-900">{entityName(id)} <span className="font-normal text-slate-500">· {environment === 'prod' ? 'Production' : environment === 'sandbox' ? 'Sandbox' : environment}</span></span><span className="text-slate-600">{actions.join(' · ')}</span></li> })}</ul></section>}
-        </div>
       </div>}
-    </dialog>
-    {!loading && historicalKeys.length > 0 && <button type="button" onClick={() => setInfoOpen('history')} className="inline-flex items-center gap-2 text-sm font-medium text-hq-teal">
-      <History aria-hidden="true" size={16} />Key history ({historicalKeys.length})
-    </button>}
-    <dialog ref={infoDialogRef} aria-label={infoOpen === 'expiring' ? 'Keys expiring soon' : 'Key history'} onCancel={(event) => { event.preventDefault(); setInfoOpen(null) }} onClick={(event) => { if (event.target === event.currentTarget) setInfoOpen(null) }} className="fixed left-1/2 top-1/2 m-0 max-h-[85vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm">
-      <div className="p-5">
-        <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{infoOpen === 'expiring' ? 'Keys expiring soon' : 'Key history'}</h2><button type="button" aria-label="Close" onClick={() => setInfoOpen(null)} className="icon-first-action rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><X aria-hidden="true" size={18} /><span className="icon-first-label">Close</span></button></div>
-        {infoOpen === 'expiring' ? <>
-          <p className="mt-1 text-sm text-slate-600">Replace each key and update the tool that uses it before the expiry date.</p>
-          <ul className="mt-4 divide-y divide-slate-100">{expiringKeys.map((key) => <li key={key.id} className="py-3 text-sm"><span className="font-semibold">{key.name} {key.secret_suffix ? `••••${key.secret_suffix}` : ''}</span><span className="block text-slate-600">Expires {dateLabel(key.expires_at)} ({daysUntil(key.expires_at!)} days)</span></li>)}</ul>
-        </> : infoOpen === 'history' ? <>
-          <p className="mt-1 text-sm text-slate-600">Inactive keys are retained for up to 7 days; only the 3 most recent appear here. Activity remains available.</p>
-          <div className="mt-4 overflow-hidden rounded-lg border border-slate-200"><div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] gap-3 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-500"><span>Key</span><span>Status</span><span>Date</span></div><ul className="divide-y divide-slate-100">{historicalKeys.map((key) => <li key={key.id} className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 px-4 py-3 text-sm"><span className="truncate font-medium">{key.name} <span className="font-mono text-xs text-slate-500">{key.secret_suffix ? `••••${key.secret_suffix}` : ''}</span></span><span className="text-slate-600">{keyState(key)}</span><span className="text-xs text-slate-600">{dateLabel(key.revoked_at ?? key.expires_at ?? key.created_at)}</span></li>)}</ul></div>
-        </> : null}
       </div>
+    </section>
+    {!loading && filteredInactiveGroups.map(({ status, keys: groupKeys }) => {
+      const expanded = expandedInactiveStates[status] ?? false
+      const groupId = `my-${status.toLowerCase()}-api-keys`
+      const dateHeading = status === 'Revoked' ? 'Revoked' : status === 'Expired' ? 'Expired' : 'Created'
+      return <section key={status} aria-label={`${status} API keys`} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <button type="button" aria-expanded={expanded} aria-controls={groupId} onClick={() => setExpandedInactiveStates((current) => ({ ...current, [status]: !expanded }))} className="flex w-full items-center justify-between gap-3 bg-slate-50 px-5 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-hq-teal">
+          <span className="flex items-center gap-2.5"><ChevronDown aria-hidden="true" className={`h-4 w-4 text-slate-500 transition-transform ${expanded ? '' : '-rotate-90'}`} /><span className="text-sm font-semibold text-slate-900">{status}</span></span>
+          <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-700">{groupKeys.length}</span>
+        </button>
+        {expanded && <div id={groupId} className="border-t border-slate-200">
+          <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_8rem] gap-3 border-b border-slate-100 bg-slate-50/40 px-5 py-2 text-xs font-medium text-slate-500 sm:grid"><span>Key</span><span>{dateHeading}</span></div>
+          {groupKeys.length ? <ul className="divide-y divide-slate-100">{groupKeys.map((key) => <li key={key.id} className="grid gap-x-3 gap-y-1 px-5 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center"><span className="min-w-0 truncate font-medium text-slate-900">{key.name} <span className="font-mono text-xs font-normal text-slate-500">{key.secret_suffix ? `••••${key.secret_suffix}` : ''}</span></span><span className="text-xs text-slate-600">{dateLabel(status === 'Revoked' ? key.revoked_at ?? key.created_at : status === 'Expired' ? key.expires_at : key.created_at)}</span></li>)}</ul> : <p className="px-5 py-5 text-sm text-slate-500">No {status.toLowerCase()} keys match this entity.</p>}
+        </div>}
+      </section>
+    })}
+    <dialog ref={infoDialogRef} aria-label="Keys expiring soon" onCancel={(event) => { event.preventDefault(); setInfoOpen(null) }} onClick={(event) => { if (event.target === event.currentTarget) setInfoOpen(null) }} className="fixed left-1/2 top-1/2 m-0 max-h-[85vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm">
+      {infoOpen && <div className="p-5">
+        <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Keys expiring soon</h2><button type="button" aria-label="Close" onClick={() => setInfoOpen(null)} className="icon-first-action rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><X aria-hidden="true" size={18} /><span className="icon-first-label">Close</span></button></div>
+        <p className="mt-1 text-sm text-slate-600">Replace each key and update the tool that uses it before the expiry date.</p>
+        <ul className="mt-4 divide-y divide-slate-100">{expiringKeys.map((key) => <li key={key.id} className="py-3 text-sm"><span className="font-semibold">{key.name} {key.secret_suffix ? `••••${key.secret_suffix}` : ''}</span><span className="block text-slate-600">Expires {dateLabel(key.expires_at)} ({daysUntil(key.expires_at!)} days)</span></li>)}</ul>
+      </div>}
     </dialog>
     <dialog ref={createDialogRef} aria-label={issued ? 'New API key secret' : 'Create API key'} onCancel={(event) => { event.preventDefault(); closeCreate() }} onMouseDown={(event) => { if (event.target === event.currentTarget) closeCreate() }} className={`fixed left-1/2 top-1/2 m-0 max-h-[90dvh] w-[calc(100%-2rem)] ${issued ? 'max-w-xl' : 'max-w-3xl'} -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm`}>
       {issued ? <div className="p-6">
