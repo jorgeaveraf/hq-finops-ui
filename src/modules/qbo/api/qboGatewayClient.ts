@@ -57,6 +57,17 @@ export async function getClient(clientId: string): Promise<QboClient> {
   return apiRequest<QboClient>(`/clients/${clientId}`)
 }
 
+export type QboClientGroup = {
+  name: string
+  display_name: string | null
+  entity_count: number
+  created_at: string | null
+}
+
+export async function listClientGroups(): Promise<QboClientGroup[]> {
+  return apiRequest<QboClientGroup[]>('/clients/groups')
+}
+
 export async function updateClientStatus(clientId: string, status: 'active' | 'inactive'): Promise<QboClient> {
   return apiRequest<QboClient>(`/clients/${clientId}`, {
     method: 'PATCH',
@@ -73,6 +84,30 @@ export async function updateClientDetails(clientId: string, name: string, client
 
 export async function deleteClient(clientId: string): Promise<void> {
   await apiRequest(`/clients/${clientId}`, { method: 'DELETE' })
+}
+
+export type ClientGroupImpact = {
+  group: string
+  display_name: string | null
+  entities: { id: string; name: string; connection_state?: string | null }[]
+}
+
+export async function getClientGroupImpact(group: string): Promise<ClientGroupImpact> {
+  return apiRequest<ClientGroupImpact>(`/clients/groups/${encodeURIComponent(group)}/impact`)
+}
+
+export async function moveClientGroup(group: string, destination: string, expectedIds: string[], selectedIds: string[]): Promise<void> {
+  await apiRequest(`/clients/groups/${encodeURIComponent(group)}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ destination_group: destination, expected_entity_ids: expectedIds, selected_entity_ids: selectedIds }),
+  })
+}
+
+export async function deleteClientGroup(group: string, expectedIds: string[], selectedIds: string[]): Promise<void> {
+  await apiRequest(`/clients/groups/${encodeURIComponent(group)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ expected_entity_ids: expectedIds, selected_entity_ids: selectedIds }),
+  })
 }
 
 export async function createClient(payload: CreateClientPayload, idempotencyKey: string = crypto.randomUUID()): Promise<QboClient> {

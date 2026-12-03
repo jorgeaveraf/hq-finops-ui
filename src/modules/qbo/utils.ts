@@ -11,8 +11,12 @@ export function getClientName(client: QboClient) {
 export function formatClientGroup(clientGroup: string | null | undefined, displayName?: string | null) {
   if (!clientGroup) return 'No client assigned'
   if (displayName?.trim()) return displayName.trim()
-  if (clientGroup === 'mfny' || clientGroup === 'mfny_1') return 'MFNY'
   return clientGroup.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+}
+
+export function toEntityName(value: string) {
+  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
 }
 
 export function toClientGroup(name: string) {
