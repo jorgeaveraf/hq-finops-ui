@@ -20,10 +20,11 @@ type FilterDropdownProps = {
   tooltip?: string
   error?: string
   className?: string
+  inlineMenu?: boolean
 }
 
 export function FilterDropdown({
-  label, placeholder, value, options, actionOption, footerOption, selectedLabelOverride, onChange, disabled = false, required = false, description, tooltip, error, className = '',
+  label, placeholder, value, options, actionOption, footerOption, selectedLabelOverride, onChange, disabled = false, required = false, description, tooltip, error, className = '', inlineMenu = false,
 }: FilterDropdownProps) {
   const lastOption = footerOption ?? actionOption
   const allOptions = lastOption ? [...options, lastOption] : options
@@ -45,7 +46,7 @@ export function FilterDropdown({
   const selectedLabel = selectedLabelOverride ?? (selectedIndex >= 0 ? allOptions[selectedIndex].label : placeholder)
 
   useLayoutEffect(() => {
-    if (!open || !dialog) return
+    if (!open || !dialog || inlineMenu) return
     const position = () => {
       const trigger = triggerRef.current?.getBoundingClientRect()
       if (!trigger) return
@@ -67,7 +68,7 @@ export function FilterDropdown({
       window.removeEventListener('resize', position)
       document.removeEventListener('scroll', position, true)
     }
-  }, [open, dialog])
+  }, [open, dialog, inlineMenu])
 
   useEffect(() => {
     if (!open) return
@@ -139,14 +140,14 @@ export function FilterDropdown({
         <span id={`${id}-value`} className={`truncate ${selectedIndex < 0 ? 'text-slate-500' : 'text-slate-900'}`}>{selectedLabel}</span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
-      {open && <DropdownPortal target={dialog}>
+      {open && <DropdownPortal target={inlineMenu ? null : dialog}>
         <div
           ref={optionsRef}
           id={`${id}-options`}
           role="listbox"
           aria-labelledby={`${id}-label`}
-          className={`${dialog ? 'absolute z-50' : 'absolute left-0 top-full z-30 mt-1 w-full'} flex max-h-60 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/15`}
-          style={dialog ? menuPosition ?? { visibility: 'hidden' } : undefined}
+          className={`${inlineMenu ? 'relative mt-1 w-full' : dialog ? 'absolute z-50' : 'absolute left-0 top-full z-30 mt-1 w-full'} flex max-h-60 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/15`}
+          style={!inlineMenu && dialog ? menuPosition ?? { visibility: 'hidden' } : undefined}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault()

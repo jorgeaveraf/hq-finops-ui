@@ -104,7 +104,7 @@ body {
 }
 :root[data-theme='dark'] :is(.bg-hq-gray) { background-color: var(--theme-page); }
 :root[data-theme='dark'] :is(.bg-white, .bg-white\/60) { background-color: var(--theme-surface); }
-:root[data-theme='dark'] :is(.bg-white\/90, .bg-slate-50, .bg-slate-50\/50, .bg-slate-50\/60) { background-color: var(--theme-surface-soft); }
+:root[data-theme='dark'] :is(.bg-white\/90, .bg-slate-50, .bg-slate-50\/40, .bg-slate-50\/50, .bg-slate-50\/60) { background-color: var(--theme-surface-soft); }
 :root[data-theme='dark'] :is(.bg-slate-100, .bg-slate-200) { background-color: var(--theme-surface-hover); }
 :root[data-theme='dark'] :is(.text-slate-950, .text-slate-900) { color: var(--theme-text); }
 :root[data-theme='dark'] :is(.text-slate-800, .text-slate-700) { color: var(--theme-text-secondary); }

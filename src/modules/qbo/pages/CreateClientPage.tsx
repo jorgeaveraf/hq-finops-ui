@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { Alert } from '../../../components/Alert'
 import { Button } from '../../../components/Button'
@@ -9,7 +9,7 @@ import { InfoTooltip } from '../../../components/InfoTooltip'
 import { TextField } from '../../../components/TextField'
 import { createClient, describeGatewayError } from '../api/qboGatewayClient'
 import type { QboEnvironment } from '../api/qboGatewayClient'
-import { formatClientGroup, toClientGroup } from '../utils'
+import { formatClientGroup, toClientGroup, toEntityName } from '../utils'
 import type { ClientListContext } from './ClientListPage'
 
 const NEW_CLIENT = '__new__'
@@ -18,20 +18,22 @@ type FieldErrors = Partial<Record<'client' | 'clientName' | 'entityName' | 'envi
 
 export function CreateClientPage() {
   const navigate = useNavigate()
-  const { clients: existingEntities, isLoading: groupsLoading, error: groupsError, reloadClients } = useOutletContext<ClientListContext>()
+  const { clients: existingEntities, clientGroups: savedGroups, isLoading: groupsLoading, error: groupsError, reloadClients } = useOutletContext<ClientListContext>()
+  const [searchParams] = useSearchParams()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const submissionRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const [entityName, setEntityName] = useState('')
-  const [clientChoice, setClientChoice] = useState('')
+  const [clientChoice, setClientChoice] = useState(() => searchParams.get('client') || '')
   const [newClientName, setNewClientName] = useState('')
-  const existingGroups = [...new Set(existingEntities.map((entity) => entity.client_group).filter((group): group is string => Boolean(group)))].sort()
+  const existingGroups = [...new Set([...savedGroups.map((group) => group.name), ...existingEntities.map((entity) => entity.client_group).filter((group): group is string => Boolean(group))])].sort()
   const [environment, setEnvironment] = useState<QboEnvironment | ''>('')
   const [extraJson, setExtraJson] = useState(JSON.stringify({ notes: '' }, null, 2))
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const newClientGroup = toClientGroup(newClientName)
+  const savedEntityName = toEntityName(entityName)
   const uppercaseClientName = newClientName.trim() === newClientName.trim().toLocaleUpperCase()
     && newClientName.trim() !== newClientName.trim().toLocaleLowerCase()
 
@@ -43,11 +45,12 @@ export function CreateClientPage() {
   }
 
   const validateEntityName = (value: string, clientGroup: string, selectedEnvironment: string) => {
-    if (!value.trim()) return 'Enter an entity name.'
-    const normalizedName = value.trim().normalize('NFKC').replace(/\s+/g, ' ').toLowerCase()
+    const normalizedName = toEntityName(value)
+    if (!normalizedName) return 'Enter an entity name with letters or numbers.'
+    if (normalizedName.length > 255) return 'Entity name must be at most 255 characters.'
     if (clientGroup && selectedEnvironment && existingEntities.some((entity) => entity.client_group === clientGroup
       && entity.metadata?.tier === selectedEnvironment
-      && entity.name.trim().normalize('NFKC').replace(/\s+/g, ' ').toLowerCase() === normalizedName)) {
+      && toEntityName(entity.name) === normalizedName)) {
       return 'An entity with this name already exists under this client and environment.'
     }
     return undefined
@@ -84,7 +87,7 @@ export function CreateClientPage() {
 
     const clientGroup = clientChoice === NEW_CLIENT ? newClientGroup : clientChoice
     const errors: FieldErrors = {}
-    if (!clientChoice) errors.client = 'Select a client or create a new one.'
+    if (!clientChoice || (clientChoice !== NEW_CLIENT && !existingGroups.includes(clientChoice))) errors.client = 'Select a client or create a new one.'
     if (clientChoice === NEW_CLIENT) errors.clientName = validateClientName(newClientName)
     errors.entityName = validateEntityName(entityName, clientGroup, environment)
     if (!environment) errors.environment = 'Select an environment.'
@@ -109,7 +112,7 @@ export function CreateClientPage() {
     setIsSubmitting(true)
     try {
       const payload = {
-        entityName: entityName.trim(),
+        entityName: savedEntityName,
         clientGroup,
         ...(clientChoice === NEW_CLIENT && uppercaseClientName ? { clientGroupDisplayName: newClientName.trim().replace(/\s+/g, ' ') } : {}),
         environment: environment as QboEnvironment,
@@ -160,7 +163,7 @@ export function CreateClientPage() {
               required
               error={fieldErrors.client}
               options={[
-                ...existingGroups.map((group) => ({ value: group, label: formatClientGroup(group, existingEntities.find((entity) => entity.client_group === group && entity.client_group_display_name)?.client_group_display_name) })),
+                ...existingGroups.map((group) => ({ value: group, label: formatClientGroup(group, savedGroups.find((item) => item.name === group)?.display_name ?? existingEntities.find((entity) => entity.client_group === group && entity.client_group_display_name)?.client_group_display_name) })),
               ]}
               actionOption={{ value: NEW_CLIENT, label: 'Create a new client' }}
             />
@@ -191,6 +194,7 @@ export function CreateClientPage() {
               aria-invalid={Boolean(fieldErrors.entityName) || undefined}
               required
             />
+            {savedEntityName && <p className="text-xs text-slate-500">Saved as <code className="font-mono font-medium text-slate-700">{savedEntityName}</code></p>}
             <FilterDropdown
               label="Environment"
               className="hover:border-hq-teal/50 hover:bg-hq-teal/5"

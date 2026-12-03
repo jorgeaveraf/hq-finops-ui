@@ -6,8 +6,9 @@ import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
 import { FilterDropdown } from '../../../components/FilterDropdown'
 import { InfoTooltip } from '../../../components/InfoTooltip'
-import { describeGatewayError, listClients } from '../api/qboGatewayClient'
-import type { QboClient, QboConnectionState } from '../api/qboGatewayClient'
+import { ClientGroupManager } from '../components/ClientGroupManager'
+import { describeGatewayError, listClients, listClientGroups } from '../api/qboGatewayClient'
+import type { QboClient, QboClientGroup, QboConnectionState } from '../api/qboGatewayClient'
 import { formatClientGroup, getClientId, getClientName, getClientRecordStatus } from '../utils'
 
 const UNASSIGNED_FILTER = '__unassigned__'
@@ -18,6 +19,7 @@ const nameCollator = new Intl.Collator('en', { sensitivity: 'base', numeric: tru
 
 export type ClientListContext = {
   clients: QboClient[]
+  clientGroups: QboClientGroup[]
   isLoading: boolean
   error: string | null
   reloadClients: () => Promise<void>
@@ -25,8 +27,8 @@ export type ClientListContext = {
 
 type ListReturnState = { returnTo: string; restoreList: { search: string; expandedGroups: Record<string, boolean> } }
 
-function createdTime(entity: QboClient) {
-  const time = Date.parse(entity.created_at || '')
+function createdTime(entity: { created_at?: string | null } | undefined) {
+  const time = Date.parse(entity?.created_at || '')
   return Number.isFinite(time) ? time : null
 }
 
@@ -96,6 +98,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
   const location = useLocation()
   const restoredList = (location.state as { restoreList?: ListReturnState['restoreList'] } | null)?.restoreList
   const [clients, setClients] = useState<QboClient[]>([])
+  const [savedGroups, setSavedGroups] = useState<QboClientGroup[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => restoredList?.expandedGroups ?? {})
   const [search, setSearch] = useState(() => restoredList?.search ?? '')
@@ -127,6 +130,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
   const sort: SortOrder = sortParam === 'name-desc' || sortParam === 'created-desc' || sortParam === 'created-asc' ? sortParam : 'name-asc'
   const createLinkRef = useRef<HTMLAnchorElement>(null)
   const successMessage = (location.state as { message?: string } | null)?.message ?? null
+  const [groupMessage, setGroupMessage] = useState<string | null>(null)
   const restoreCreateFocus = (location.state as { restoreCreateFocus?: boolean } | null)?.restoreCreateFocus ?? false
 
   useEffect(() => {
@@ -177,14 +181,21 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     setIsLoading(true)
     setError(null)
     try {
-      const entities = await listClients(undefined, true)
-      if (currentRequest === requestId.current) setClients(entities)
+      const [entities, groups] = await Promise.all([
+        listClients(undefined, true),
+        readOnly ? Promise.resolve([]) : listClientGroups(),
+      ])
+      if (currentRequest === requestId.current) {
+        setClients(entities)
+        // Nonempty groups follow the same environment visibility as their entities.
+        setSavedGroups(groups.filter((group) => group.entity_count === 0 || entities.some((entity) => entity.client_group === group.name)))
+      }
     } catch (err) {
       if (currentRequest === requestId.current) setError(describeGatewayError(err, 'Unable to load entities.'))
     } finally {
       if (currentRequest === requestId.current) setIsLoading(false)
     }
-  }, [])
+  }, [readOnly])
 
   useEffect(() => {
     void reloadClients()
@@ -202,7 +213,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     }
   }, [restoreCreateFocus])
 
-  const clientGroups = [...new Set(clients.map((entity) => entity.client_group).filter((group): group is string => Boolean(group)))].sort()
+  const clientGroups = [...new Set([...savedGroups.map((group) => group.name), ...clients.map((entity) => entity.client_group).filter((group): group is string => Boolean(group))])].sort()
   const hasUnassigned = clients.some((entity) => !entity.client_group)
   const searchTerm = search.trim().toLocaleLowerCase()
   const dateFilterActive = createdFilter !== 'all' && (createdFilter !== 'custom' || Boolean(createdFrom || createdTo))
@@ -225,21 +236,30 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     : clients.length === 1 ? '1 entity' : `${clients.length} entities`
   const groups = clientGroups.map((group) => ({
     key: group,
-    label: formatClientGroup(group, clients.find((entity) => entity.client_group === group && entity.client_group_display_name)?.client_group_display_name),
+    label: formatClientGroup(group, savedGroups.find((item) => item.name === group)?.display_name ?? clients.find((entity) => entity.client_group === group && entity.client_group_display_name)?.client_group_display_name),
+    created_at: savedGroups.find((item) => item.name === group)?.created_at,
+    total: clients.filter((entity) => entity.client_group === group).length,
+    hasDemo: clients.some((entity) => entity.client_group === group && entity.source === 'demo'),
     entities: visibleEntities.filter((entity) => entity.client_group === group).sort((left, right) => compareEntities(left, right, sort)),
   }))
   if (hasUnassigned) {
     groups.push({
       key: UNASSIGNED_FILTER,
       label: 'No client assigned',
+      created_at: undefined,
+      total: clients.filter((entity) => !entity.client_group).length,
+      hasDemo: false,
       entities: visibleEntities.filter((entity) => !entity.client_group).sort((left, right) => compareEntities(left, right, sort)),
     })
   }
-  const visibleGroups = groups.filter((group) => group.entities.length > 0).sort((left, right) => {
+  const visibleGroups = groups.filter((group) => group.entities.length > 0 || (
+    group.total === 0 && !dateFilterActive && connectionFilter === 'all'
+    && (!searchTerm || group.label.toLocaleLowerCase().includes(searchTerm) || group.key.includes(searchTerm))
+  )).sort((left, right) => {
     if (left.key === UNASSIGNED_FILTER) return 1
     if (right.key === UNASSIGNED_FILTER) return -1
-    const leftDate = createdTime(left.entities[0])
-    const rightDate = createdTime(right.entities[0])
+    const leftDate = createdTime(left.entities[0] ?? left)
+    const rightDate = createdTime(right.entities[0] ?? right)
     const primary = sort === 'created-asc' || sort === 'created-desc' ? compareCreated(leftDate, rightDate, sort)
       : nameCollator.compare(left.label, right.label) * (sort === 'name-desc' ? -1 : 1)
     return primary || nameCollator.compare(left.label, right.label)
@@ -267,13 +287,14 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
       >
         {error && <div className="space-y-2"><Alert title="Unable to load entities" description={error} variant="error" /><Button type="button" variant="secondary" size="sm" onClick={() => void reloadClients()}>Try again</Button></div>}
         {successMessage && <Alert title={successMessage} variant="success" />}
+        {groupMessage && <Alert title={groupMessage} variant="success" />}
 
         {isLoading ? (
           <div className="mt-2 flex items-center gap-2 text-sm text-slate-600" role="status">
             <RefreshCcw className="h-4 w-4 animate-spin text-hq-teal" />
             Loading entities...
           </div>
-        ) : error && clients.length === 0 ? null : clients.length === 0 ? (
+        ) : error && groups.length === 0 ? null : groups.length === 0 ? (
           <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-sm text-slate-600 md:flex-row">
             <div>
               <p className="font-semibold text-slate-900">No entities found</p>
@@ -378,7 +399,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
               </div>
               {visibleGroups.length > 1 && <button type="button" onClick={() => setExpandedGroups(Object.fromEntries(visibleGroups.map((group) => [group.key, !allExpanded])))} className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-semibold text-hq-teal hover:bg-hq-teal/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal">{allExpanded ? 'Collapse all' : 'Expand all'}</button>}
             </div>
-            {visibleEntities.length === 0 ? (
+            {visibleGroups.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-600">
                 No entities match these filters.
               </div>
@@ -391,6 +412,9 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
                       collapsed={!isExpanded(group.key)}
                       onToggle={() => setExpandedGroups((current) => ({ ...current, [group.key]: !(current[group.key] ?? defaultExpanded) }))}
                       returnState={{ returnTo: `${location.pathname}${location.search}`, restoreList: { search, expandedGroups } }}
+                      canManage={!readOnly && group.key !== UNASSIGNED_FILTER && !group.hasDemo}
+                      destinations={groups.filter((candidate) => candidate.key !== group.key && candidate.key !== UNASSIGNED_FILTER && !candidate.hasDemo).map((candidate) => ({ key: candidate.key, label: candidate.label }))}
+                      onComplete={async (message) => { setGroupMessage(message); await reloadClients() }}
                     />
                   </li>
                 ))}
@@ -399,37 +423,45 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
           </div>
         )}
       </Card>
-      <Outlet context={{ clients, isLoading, error, reloadClients } satisfies ClientListContext} />
+      <Outlet context={{ clients, clientGroups: savedGroups, isLoading, error, reloadClients } satisfies ClientListContext} />
     </div>
   )
 }
 
-function ClientGroup({ group, collapsed, onToggle, returnState }: {
-  group: { key: string; label: string; entities: QboClient[] }
+function ClientGroup({ group, collapsed, onToggle, returnState, canManage, destinations, onComplete }: {
+  group: { key: string; label: string; entities: QboClient[]; total: number }
   collapsed: boolean
   onToggle: () => void
   returnState: ListReturnState
+  canManage: boolean
+  destinations: { key: string; label: string }[]
+  onComplete: (message: string) => Promise<void>
 }) {
   const panelId = `client-group-${encodeURIComponent(group.key)}`
-  const count = group.entities.length
-
   return (
     <section aria-label={group.label}>
-      <h3>
+      <div className="flex items-center bg-slate-50">
+      <h3 className="min-w-0 flex-1">
         <button
           type="button"
-          aria-label={`${group.label}, ${count} ${count === 1 ? 'entity' : 'entities'}`}
+          aria-label={`${group.label}, ${group.total} ${group.total === 1 ? 'entity' : 'entities'}`}
           aria-expanded={!collapsed}
           aria-controls={panelId}
           onClick={onToggle}
-          className="group flex min-h-14 w-full items-center gap-3 bg-slate-50 px-4 py-3 text-left transition-colors hover:bg-slate-100 focus-visible:relative focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal"
+          className="group flex min-h-14 w-full min-w-0 items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-100 focus-visible:relative focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal"
         >
           <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${collapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
           <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${group.key === UNASSIGNED_FILTER ? 'text-slate-600' : 'text-slate-900 group-hover:text-hq-teal'}`}>{group.label}</span>
-          <span className="shrink-0 text-xs font-medium text-slate-500">{count} {count === 1 ? 'entity' : 'entities'}</span>
+          <span className="shrink-0 text-xs font-medium text-slate-500">{group.total} {group.total === 1 ? 'entity' : 'entities'}</span>
         </button>
       </h3>
+        {canManage && <ClientGroupManager group={group.key} label={group.label} destinations={destinations} onComplete={onComplete} />}
+      </div>
       <ul id={panelId} hidden={collapsed} className="divide-y divide-slate-100 border-t border-slate-200" aria-label={`${group.label} entities`}>
+        {group.total === 0 && <li className="flex items-center justify-between gap-4 px-4 py-4 pl-11 text-sm text-slate-500">
+          <span>No entities yet</span>
+          {canManage && <Link to={`/qbo/clients/new?client=${encodeURIComponent(group.key)}`} aria-label={`Add entity to ${group.label}`} className="icon-first-action shrink-0 rounded-lg px-2 text-hq-teal hover:text-hq-tealDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><Plus aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Add entity</span></Link>}
+        </li>}
         {group.entities.map((entity) => (
           <EntityRow key={getClientId(entity)} entity={entity} returnState={returnState} />
         ))}

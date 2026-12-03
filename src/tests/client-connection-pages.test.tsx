@@ -5,6 +5,11 @@ import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
 import { ClientDetailPage } from '../modules/qbo/pages/ClientDetailPage'
 import { ReconnectButton } from '../modules/qbo/components/ReconnectButton'
 
+vi.mock('../modules/qbo/api/qboGatewayClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../modules/qbo/api/qboGatewayClient')>(),
+  listClientGroups: async () => [],
+}))
+
 const id = '477751f2-1142-4283-a3c0-387f8aa45fbd'
 const summary = { id, name: 'Sample client A', client_group: 'sample_group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
 const detail = {
@@ -202,7 +207,7 @@ describe('FinOps client connection display', () => {
     ), { status: 200 }))
     render(<MemoryRouter><ClientListPage /></MemoryRouter>)
     await screen.findByRole('link', { name: 'Middle entity' })
-    const names = () => within(screen.getByRole('list', { name: 'Entities by client' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+    const names = () => within(screen.getByRole('list', { name: 'Entities by client' })).getAllByRole('button').filter((button) => button.getAttribute('aria-controls')?.startsWith('client-group-')).map((button) => button.getAttribute('aria-label'))
     expect(names()).toEqual(['Alpha Group, 2 entities', 'Zulu Group, 1 entity'])
     chooseFilter('Sort by', 'Client name Z–A')
     expect(names()).toEqual(['Zulu Group, 1 entity', 'Alpha Group, 2 entities'])
