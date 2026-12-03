@@ -28,6 +28,7 @@ function renderForm() {
 
 function mockClients(onCreate?: (payload: Record<string, unknown>) => void) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/clients/groups')) return Response.json([])
     if (String(input).endsWith('/clients') && init?.method === 'POST') {
       const payload = JSON.parse(String(init.body))
       onCreate?.(payload)
@@ -84,12 +85,28 @@ describe('create entity modal', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Client Select a client' })).not.toBeDisabled())
     choose('Client', 'Nova Farms')
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Entity name' }), { target: { value: 'Nova Farms New Jersey' } })
+    expect(within(dialog).getByText('nova_farms_new_jersey')).toBeInTheDocument()
     choose('Environment', 'Sandbox')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
     expect(await screen.findByText('Created entity detail')).toBeInTheDocument()
-    expect(submitted).toMatchObject({ name: 'Nova Farms New Jersey', client_group: 'nova_farms', metadata: { tier: 'sandbox' } })
+    expect(submitted).toMatchObject({ name: 'nova_farms_new_jersey', client_group: 'nova_farms', metadata: { tier: 'sandbox' } })
     expect(submitted).not.toHaveProperty('client_group_display_name')
     expect(submitted).not.toHaveProperty('client_id')
+  })
+
+  it('does not add the client group as an entity name prefix', async () => {
+    let submitted: Record<string, unknown> | null = null
+    mockClients((payload) => { submitted = payload })
+    renderForm()
+    const dialog = screen.getByRole('dialog', { name: 'Create entity' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Client Select a client' })).not.toBeDisabled())
+    choose('Client', 'Nova Farms')
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Entity name' }), { target: { value: 'Califórnia' } })
+    expect(within(dialog).getByText('california')).toBeInTheDocument()
+    choose('Environment', 'Sandbox')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
+    expect(await screen.findByText('Created entity detail')).toBeInTheDocument()
+    expect(submitted).toMatchObject({ name: 'california', client_group: 'nova_farms' })
   })
 
   it('requires a new client name and rejects a duplicate key without losing input', async () => {
@@ -167,7 +184,8 @@ describe('create entity modal', () => {
 
   it('offers a working retry when clients fail to load', async () => {
     let attempts = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/clients/groups')) return Response.json([])
       attempts += 1
       return attempts === 1
         ? new Response(JSON.stringify({ message: 'Gateway unavailable' }), { status: 503 })
