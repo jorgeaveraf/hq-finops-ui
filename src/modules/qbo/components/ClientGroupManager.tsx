@@ -8,13 +8,14 @@ import type { ClientGroupImpact } from '../api/qboGatewayClient'
 type Props = {
   group: string
   label: string
+  entityCount: number
   destinations: { key: string; label: string }[]
-  onComplete: (message: string) => Promise<void>
+  onComplete: (message: string, keepDialogOpen?: boolean) => Promise<void>
 }
 
 type Action = 'move' | 'delete'
 
-export function ClientGroupManager({ group, label, destinations, onComplete }: Props) {
+export function ClientGroupManager({ group, label, entityCount, destinations, onComplete }: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 })
   const [open, setOpen] = useState(false)
@@ -25,6 +26,8 @@ export function ClientGroupManager({ group, label, destinations, onComplete }: P
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [returnToDelete, setReturnToDelete] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -81,16 +84,20 @@ export function ClientGroupManager({ group, label, destinations, onComplete }: P
     setSelectedIds([])
     setDestination('')
     setConfirmation('')
+    setReturnToDelete(false)
+    setNotice(null)
     setOpen(true)
     void loadImpact()
   }
 
   const switchToMove = () => {
+    setReturnToDelete(true)
     setAction('move')
     setSelectedIds([])
     setDestination('')
     setConfirmation('')
     setError(null)
+    setNotice(null)
   }
 
   const toggleMenu = () => {
@@ -114,12 +121,23 @@ export function ClientGroupManager({ group, label, destinations, onComplete }: P
     try {
       if (action === 'move') {
         await moveClientGroup(group, destination, expectedIds, selectedIds)
-        await onComplete(`${selectedIds.length} ${selectedIds.length === 1 ? 'entity moved' : 'entities moved'} to ${destinations.find((item) => item.key === destination)?.label || destination}.`)
+        const message = `${selectedIds.length} ${selectedIds.length === 1 ? 'entity moved' : 'entities moved'} to ${destinations.find((item) => item.key === destination)?.label || destination}.`
+        await onComplete(message, returnToDelete)
+        if (returnToDelete) {
+          setAction('delete')
+          setSelectedIds([])
+          setDestination('')
+          setConfirmation('')
+          setNotice(message)
+          await loadImpact()
+        } else {
+          setOpen(false)
+        }
       } else {
         await deleteClientGroup(group, expectedIds, expectedIds)
         await onComplete(expectedIds.length ? `Client ${label} and its ${expectedIds.length} ${expectedIds.length === 1 ? 'entity' : 'entities'} deleted.` : `Client ${label} deleted.`)
+        setOpen(false)
       }
-      setOpen(false)
     } catch (cause) {
       const message = describeGatewayError(cause, 'Unable to complete this change.')
       await loadImpact()
@@ -163,7 +181,7 @@ export function ClientGroupManager({ group, label, destinations, onComplete }: P
       const index = items.indexOf(document.activeElement as HTMLButtonElement)
       items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
     }} style={{ top: menuPosition.top, left: menuPosition.left }} className="fixed z-50 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-      <button type="button" role="menuitem" onClick={() => show('move')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><ArrowRight aria-hidden="true" className="h-4 w-4 text-hq-teal" />Move entities</button>
+      {entityCount > 0 && <button type="button" role="menuitem" onClick={() => show('move')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><ArrowRight aria-hidden="true" className="h-4 w-4 text-hq-teal" />Move entities</button>}
       <button type="button" role="menuitem" onClick={() => show('delete')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-600"><Trash2 aria-hidden="true" className="h-4 w-4 text-rose-600" />Delete client</button>
     </div>, document.body)}
     {open && <dialog ref={dialogRef} aria-modal="true" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); if (!busy) setOpen(false) }} onClick={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false) }} className="fixed left-1/2 top-1/2 m-0 max-h-[90vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-sm">
@@ -172,6 +190,7 @@ export function ClientGroupManager({ group, label, destinations, onComplete }: P
         <button type="button" aria-label="Close" disabled={busy} onClick={() => setOpen(false)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X aria-hidden="true" className="h-5 w-5" /></button>
       </div>
       <div className="space-y-5 px-6 pb-6">
+        {notice && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice} Continue with the remaining client.</p>}
         {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
         {!impact && !error && <p role="status" className="text-sm text-slate-600">Loading client impact…</p>}
         {impact && <>

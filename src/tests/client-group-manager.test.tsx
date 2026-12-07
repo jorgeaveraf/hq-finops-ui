@@ -89,4 +89,46 @@ it('moves one selected entity and leaves the client when other entities remain',
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/groups/sample_group/move'), expect.objectContaining({ method: 'POST' })))
   const request = fetchMock.mock.calls.find(([input]) => String(input).includes('/groups/sample_group/move'))?.[1]
   expect(JSON.parse(String(request?.body))).toMatchObject({ destination_group: 'target_group', expected_entity_ids: [first.id, second.id], selected_entity_ids: [first.id] })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move entities' })).not.toBeInTheDocument())
+})
+
+it('returns to deletion with a fresh entity snapshot after an intermediate move', async () => {
+  const first = { id: '477751f2-1142-4283-a3c0-387f8aa45fbd', name: 'north', client_group: 'sample_group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
+  const second = { ...first, id: '00000000-0000-4000-8000-000000000002', name: 'south' }
+  const target = { ...first, id: '00000000-0000-4000-8000-000000000003', name: 'west', client_group: 'target_group' }
+  let entities = [first, second, target]
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path.endsWith('/clients/groups')) return Response.json([
+      { name: 'sample_group', display_name: 'Sample Group', entity_count: entities.filter((item) => item.client_group === 'sample_group').length },
+      { name: 'target_group', display_name: 'Target Group', entity_count: entities.filter((item) => item.client_group === 'target_group').length },
+    ])
+    if (path.includes('/groups/sample_group/impact')) return Response.json({ group: 'sample_group', display_name: 'Sample Group', entities: entities.filter((item) => item.client_group === 'sample_group').map(({ id, name }) => ({ id, name })) })
+    if (path.includes('/groups/sample_group/move') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body))
+      entities = entities.map((item) => body.selected_entity_ids.includes(item.id) ? { ...item, client_group: body.destination_group } : item)
+      return Response.json({ status: 'moved' })
+    }
+    if (path.endsWith('/groups/sample_group') && init?.method === 'DELETE') return Response.json({ status: 'deleted' })
+    return Response.json(entities)
+  })
+  render(<MemoryRouter><ClientListPage /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Client actions for Sample Group' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete client' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Delete client' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Move some or all entities instead' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Select north' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Destination client Choose a client' }))
+  fireEvent.click(within(dialog).getByRole('option', { name: 'Target Group' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 entity' }))
+  await waitFor(() => expect(within(dialog).getByRole('heading', { name: 'Delete client' })).toBeInTheDocument())
+  expect(within(dialog).getByText(/all 1 associated entity/)).toBeInTheDocument()
+  expect(within(dialog).getByRole('status')).toHaveTextContent('1 entity moved to Target Group.')
+  const confirmation = within(dialog).getByLabelText(/Type Sample Group to confirm/)
+  expect(confirmation).toHaveValue('')
+  fireEvent.change(confirmation, { target: { value: 'Sample Group' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete client and all entities' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/groups/sample_group'), expect.objectContaining({ method: 'DELETE' })))
+  const deleteRequest = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/groups/sample_group') && init?.method === 'DELETE')?.[1]
+  expect(JSON.parse(String(deleteRequest?.body))).toEqual({ expected_entity_ids: [second.id], selected_entity_ids: [second.id] })
 })

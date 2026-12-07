@@ -176,9 +176,9 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     }
   }, [customRangeEditing])
 
-  const reloadClients = useCallback(async () => {
+  const reloadClients = useCallback(async (showLoading = true) => {
     const currentRequest = ++requestId.current
-    setIsLoading(true)
+    if (showLoading) setIsLoading(true)
     setError(null)
     try {
       const [entities, groups] = await Promise.all([
@@ -193,7 +193,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     } catch (err) {
       if (currentRequest === requestId.current) setError(describeGatewayError(err, 'Unable to load entities.'))
     } finally {
-      if (currentRequest === requestId.current) setIsLoading(false)
+      if (currentRequest === requestId.current && showLoading) setIsLoading(false)
     }
   }, [readOnly])
 
@@ -414,7 +414,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
                       returnState={{ returnTo: `${location.pathname}${location.search}`, restoreList: { search, expandedGroups } }}
                       canManage={!readOnly && group.key !== UNASSIGNED_FILTER && !group.hasDemo}
                       destinations={groups.filter((candidate) => candidate.key !== group.key && candidate.key !== UNASSIGNED_FILTER && !candidate.hasDemo).map((candidate) => ({ key: candidate.key, label: candidate.label }))}
-                      onComplete={async (message) => { setGroupMessage(message); await reloadClients() }}
+                      onComplete={async (message, keepDialogOpen) => { if (!keepDialogOpen) setGroupMessage(message); await reloadClients(false) }}
                     />
                   </li>
                 ))}
@@ -435,7 +435,7 @@ function ClientGroup({ group, collapsed, onToggle, returnState, canManage, desti
   returnState: ListReturnState
   canManage: boolean
   destinations: { key: string; label: string }[]
-  onComplete: (message: string) => Promise<void>
+  onComplete: (message: string, keepDialogOpen?: boolean) => Promise<void>
 }) {
   const panelId = `client-group-${encodeURIComponent(group.key)}`
   return (
@@ -455,7 +455,7 @@ function ClientGroup({ group, collapsed, onToggle, returnState, canManage, desti
           <span className="shrink-0 text-xs font-medium text-slate-500">{group.total} {group.total === 1 ? 'entity' : 'entities'}</span>
         </button>
       </h3>
-        {canManage && <ClientGroupManager group={group.key} label={group.label} destinations={destinations} onComplete={onComplete} />}
+        {canManage && <ClientGroupManager group={group.key} label={group.label} entityCount={group.total} destinations={destinations} onComplete={onComplete} />}
       </div>
       <ul id={panelId} hidden={collapsed} className="divide-y divide-slate-100 border-t border-slate-200" aria-label={`${group.label} entities`}>
         {group.total === 0 && <li className="flex items-center justify-between gap-4 px-4 py-4 pl-11 text-sm text-slate-500">

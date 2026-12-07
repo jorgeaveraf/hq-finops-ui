@@ -4,6 +4,7 @@ import { afterEach, describe, it, vi } from 'vitest'
 import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
 import { ClientDetailPage } from '../modules/qbo/pages/ClientDetailPage'
 import { ReconnectButton } from '../modules/qbo/components/ReconnectButton'
+import { AuthContext, type AuthContextValue } from '../modules/auth/AuthContext'
 
 vi.mock('../modules/qbo/api/qboGatewayClient', async (importOriginal) => ({
   ...await importOriginal<typeof import('../modules/qbo/api/qboGatewayClient')>(),
@@ -41,7 +42,7 @@ const noCredential = {
   environments: [],
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 function chooseFilter(label: string, option: string) {
   if (label === 'Created' || label === 'QuickBooks connection') {
@@ -52,28 +53,44 @@ function chooseFilter(label: string, option: string) {
   fireEvent.click(within(screen.getByRole('listbox', { name: label })).getByRole('option', { name: option }))
 }
 
-function mockAuthWindow() {
-  const replace = vi.fn()
-  const close = vi.fn()
-  vi.spyOn(window, 'open').mockReturnValue({ location: { replace }, close, opener: window } as unknown as Window)
-  return { replace, close }
-}
-
 describe('FinOps client connection display', () => {
-  it('opens exactly the HTTPS authorization URL returned by the gateway', async () => {
-    const popup = mockAuthWindow()
+  it('prepares the HTTPS authorization URL before offering open, copy, Slack and email', async () => {
+    const open = vi.spyOn(window, 'open')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
     const gatewayUrl = 'https://appcenter.intuit.com/connect/oauth2?state=fixture'
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      client_id: id, environment: 'sandbox', redirect_url: gatewayUrl,
+      client_id: id, environment: 'sandbox', redirect_url: gatewayUrl, share_url: shareUrl,
     }), { status: 200 }))
-    render(<ReconnectButton clientId={id} environment="sandbox" mode="connect" />)
+    const auth = { user: { name: 'HQ Accounting', email: 'accounting@headquarters.co' } } as AuthContextValue
+    render(<AuthContext.Provider value={auth}><ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" /></AuthContext.Provider>)
     fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
-    await waitFor(() => expect(popup.replace).toHaveBeenCalledWith(gatewayUrl))
-    expect(screen.getByRole('status')).toHaveTextContent('QuickBooks opened in a new tab')
+    expect(screen.getByRole('status')).toHaveTextContent('Getting your QuickBooks link')
+    expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
+    expect(open).not.toHaveBeenCalled()
+    expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', gatewayUrl)
+    expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Connection options' })).toBeInTheDocument()
+    expect(screen.getByText('Share link expires in 24 hours')).toBeInTheDocument()
+    for (const name of ['Open QuickBooks', 'Copy link', 'Copy & open Slack', 'Compose in Gmail']) {
+      expect(screen.getByRole(name === 'Copy link' ? 'button' : 'link', { name })).toHaveClass('connection-option')
+    }
+    expect(within(screen.getByRole('group', { name: 'Connection options' })).getAllByText(/^(Open|Copy|Slack|Gmail)$/)).toHaveLength(4)
+    expect(screen.getByRole('link', { name: 'Compose in Gmail' }).querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Copy & open Slack' })).toHaveAttribute('href', 'https://app.slack.com/client/')
+    const email = screen.getByRole('link', { name: 'Compose in Gmail' })
+    expect(email.getAttribute('href')).toContain('https://mail.google.com/mail/')
+    expect(email.getAttribute('href')).toContain('authuser=accounting%40headquarters.co')
+    expect(email.getAttribute('href')).toContain(encodeURIComponent(shareUrl))
+    expect(email.getAttribute('href')).toContain('Sample%20entity')
+    expect(email.getAttribute('href')).not.toContain(encodeURIComponent(gatewayUrl))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(shareUrl))
   })
 
   it('rejects a local mock authorization URL even when marked as mock', async () => {
-    const popup = mockAuthWindow()
     const localUrl = `${window.location.origin}/automations/qbo/clients/${id}/mock-authorize`
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       client_id: id, environment: 'sandbox', redirect_url: localUrl, mock: true,
@@ -81,11 +98,10 @@ describe('FinOps client connection display', () => {
     render(<ReconnectButton clientId={id} environment="sandbox" mode="connect" />)
     fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
     expect(await screen.findByText('The QuickBooks authorization link is invalid.')).toBeInTheDocument()
-    expect(popup.close).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
   })
 
   it('keeps authorization primary and reloads saved status from the detail endpoint', async () => {
-    const popup = mockAuthWindow()
     const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/reconnect?')
@@ -105,10 +121,9 @@ describe('FinOps client connection display', () => {
     expect(screen.getByText('Entity ID').parentElement).toHaveTextContent(id)
     fireEvent.click(screen.getByText('Technical details', { selector: 'span' }))
     expect(screen.getByText('Realm ID').parentElement).toHaveTextContent('9341455571857172')
-    fireEvent.click(screen.getByText('Reconnect QuickBooks', { selector: 'summary' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect QuickBooks' }))
-    await waitFor(() => expect(popup.replace).toHaveBeenCalledWith('https://example.com/authorize'))
-    expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', 'https://example.com/authorize')
+    fireEvent.click(screen.getByRole('link', { name: 'Open QuickBooks' }))
     expect(screen.queryByRole('button', { name: 'Refresh status' })).not.toBeInTheDocument()
     now.mockReturnValue(3000)
     fireEvent.focus(window)
@@ -156,7 +171,6 @@ describe('FinOps client connection display', () => {
   })
 
   it('offers the first QuickBooks connection from the saved sandbox tier without a credential', async () => {
-    const popup = mockAuthWindow()
     const fresh = { ...summary, environments: [], connections: [] }
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/reconnect?')
@@ -164,38 +178,33 @@ describe('FinOps client connection display', () => {
         : fresh,
     ), { status: 200 }))
     render(<MemoryRouter initialEntries={[`/qbo/clients/${id}`]}><Routes><Route path="/qbo/clients/:clientId" element={<ClientDetailPage />} /></Routes></MemoryRouter>)
-    fireEvent.click(await screen.findByText('Connect QuickBooks', { selector: 'summary' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
-    await waitFor(() => expect(popup.replace).toHaveBeenCalledWith('https://example.com/authorize'))
-    expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect QuickBooks' }))
+    expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', 'https://example.com/authorize')
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(`/clients/${id}/reconnect?environment=sandbox`))).toBe(true)
   })
 
-  it('closes the empty tab and keeps the entity page when preparing authorization fails', async () => {
-    const popup = mockAuthWindow()
+  it('keeps the entity page and offers retry when preparing authorization fails', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('/reconnect?')
       ? new Response(JSON.stringify({ message: 'Gateway unavailable' }), { status: 503 })
       : new Response(JSON.stringify({ ...summary, connections: [] }), { status: 200 }))
     render(<MemoryRouter initialEntries={[`/qbo/clients/${id}`]}><Routes><Route path="/qbo/clients/:clientId" element={<ClientDetailPage />} /></Routes></MemoryRouter>)
-    fireEvent.click(await screen.findByText('Connect QuickBooks', { selector: 'summary' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect QuickBooks' }))
     expect(await screen.findByText('Gateway unavailable')).toBeInTheDocument()
-    expect(popup.close).toHaveBeenCalledTimes(1)
-    expect(popup.replace).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
   })
 
-  it('offers a manual link only when the browser blocks the authorization tab', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null)
+  it('offers the link without opening a tab automatically', async () => {
+    const open = vi.spyOn(window, 'open')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/reconnect?')
         ? { client_id: id, environment: 'sandbox', redirect_url: 'https://example.com/authorize' }
         : { ...summary, connections: [] },
     ), { status: 200 }))
     render(<MemoryRouter initialEntries={[`/qbo/clients/${id}`]}><Routes><Route path="/qbo/clients/:clientId" element={<ClientDetailPage />} /></Routes></MemoryRouter>)
-    fireEvent.click(await screen.findByText('Connect QuickBooks', { selector: 'summary' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect QuickBooks' }))
     expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', 'https://example.com/authorize')
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('sorts client groups and their entities by name or creation date', async () => {
@@ -377,7 +386,6 @@ describe('FinOps client connection display', () => {
   })
 
   it('places the saved review in client detail and keeps reconnect secondary', async () => {
-    const popup = mockAuthWindow()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/reconnect?')
         ? { client_id: id, environment: 'sandbox', redirect_url: 'https://example.com/authorize' }
@@ -390,7 +398,8 @@ describe('FinOps client connection display', () => {
     )
     expect((await screen.findAllByText('Connected')).length).toBeGreaterThan(0)
     expect(screen.getByText(/Last checked:/)).toBeInTheDocument()
-    expect(screen.getByText('Reconnect QuickBooks', { selector: 'summary' })).toHaveClass('hover:bg-hq-teal/5')
+    expect(screen.getByRole('button', { name: 'Reconnect QuickBooks' })).toBeInTheDocument()
+    expect(screen.queryByText('Reconnect QuickBooks', { selector: 'summary' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Sample client A' })).toBeInTheDocument()
     expect(screen.getByText('Active entity')).toBeInTheDocument()
     expect(screen.getByText('Client').parentElement).toHaveTextContent('Sample Group')
@@ -414,13 +423,11 @@ describe('FinOps client connection display', () => {
     expect(screen.queryByText('Collapsed')).not.toBeInTheDocument()
     expect(screen.queryByText('Show technical payload')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete entity' })).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Reconnect QuickBooks', { selector: 'summary' }))
     expect(screen.getByRole('button', { name: 'Reconnect QuickBooks' })).toBeInTheDocument()
     expect(screen.queryByText('Continue reconnect')).not.toBeInTheDocument()
     expect(screen.queryByText('Reconnect QuickBooks from Sample client A')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect QuickBooks' }))
-    await waitFor(() => expect(popup.replace).toHaveBeenCalledWith('https://example.com/authorize'))
-    expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', 'https://example.com/authorize')
   })
 
   it('deactivates and reactivates one entity without deleting it or using metadata status', async () => {
@@ -444,11 +451,11 @@ describe('FinOps client connection display', () => {
     await waitFor(() => expect(screen.getByText('Inactive entity')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Activate entity' })).toHaveFocus())
     expect(screen.getByText(/Connection details below are the last saved values/)).toBeInTheDocument()
-    expect(screen.queryByText('Reconnect QuickBooks', { selector: 'summary' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reconnect QuickBooks' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete entity' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Activate entity' }))
     await waitFor(() => expect(screen.getByText('Active entity')).toBeInTheDocument())
-    expect(screen.getByText('Reconnect QuickBooks', { selector: 'summary' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reconnect QuickBooks' })).toBeInTheDocument()
     const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
     expect(patches).toHaveLength(2)
     expect(patches.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ status: 'inactive' }, { status: 'active' }])
@@ -658,8 +665,8 @@ describe('FinOps client connection display', () => {
         <Routes><Route path="/qbo/clients/:clientId" element={<ClientDetailPage />} /></Routes>
       </MemoryRouter>,
     )
-    expect((await screen.findAllByText('Unavailable')).length).toBeGreaterThan(0)
-    expect(screen.getByText('Not connected yet')).toBeInTheDocument()
+    expect(await screen.findByText('Not connected')).toBeInTheDocument()
+    expect(screen.queryByText('Not connected yet')).not.toBeInTheDocument()
     expect(screen.queryByText(/Not checked/)).not.toBeInTheDocument()
   })
 

@@ -90,7 +90,6 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
     const credential = client?.connections?.find((entry) => entry.environment === environment)
     return { environment, credential, status: getConnectionStatus(credential) }
   })
-  const isInitialConnection = client?.connections?.length === 0
 
   const handleDelete = async () => {
     if (!clientId) return
@@ -183,31 +182,24 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
                   No QuickBooks connection has been configured for this entity.
                 </div>
               ) : connectionRows.map(({ environment, credential, status }) => (
-                <div key={environment} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
-                  <div className="flex items-center gap-3">
+                <div key={environment} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <span className="min-w-20 font-medium text-slate-900">{environment === 'prod' ? 'Production' : 'Sandbox'}</span>
-                    <span className={`inline-flex items-center gap-1.5 font-medium ${status.tone === 'success' ? 'text-emerald-700' : status.tone === 'warning' ? 'text-amber-800' : 'text-slate-600'}`}><span className={`h-2 w-2 rounded-full ${status.tone === 'success' ? 'bg-emerald-500' : status.tone === 'warning' ? 'bg-amber-500' : 'bg-slate-400'}`} aria-hidden="true" />{status.label}</span>
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${status.tone === 'success' ? 'text-emerald-700' : status.tone === 'warning' ? 'text-amber-800' : 'text-slate-600'}`}><span className={`h-2 w-2 rounded-full ${status.tone === 'success' ? 'bg-emerald-500' : status.tone === 'warning' ? 'bg-amber-500' : 'bg-slate-400'}`} aria-hidden="true" />{credential ? status.label : 'Not connected'}</span>
+                    {canManageConnection && client.source !== 'demo' && recordStatus === 'active' && connectableEnvironments.includes(environment) && <ReconnectButton
+                      key={`${clientIdentifier}-${environment}-${refreshVersion}`}
+                      clientId={clientIdentifier}
+                      entityName={getClientName(client)}
+                      environment={environment}
+                      mode={credential ? 'reconnect' : 'connect'}
+                      compact
+                      onAuthorizationStarted={() => { authorizationStartedAt.current = Date.now(); setRefreshMessage(null) }}
+                    />}
                   </div>
-                  <p className="text-xs text-slate-500">{credential ? `Last checked: ${formatCheckedAt(credential.connection_checked_at)}` : 'Not connected yet'}</p>
+                  {credential && <p className="text-xs text-slate-500">Last checked: {formatCheckedAt(credential.connection_checked_at)}</p>}
                 </div>
               ))}
             </div>
-            {canManageConnection && client.source !== 'demo' && recordStatus === 'active' && connectableEnvironments.length > 0 && (
-              <details className="mt-5 rounded-xl border border-slate-200 bg-white">
-                <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:bg-hq-teal/5 focus-visible:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">{isInitialConnection ? 'Connect QuickBooks' : 'Reconnect QuickBooks'}</summary>
-                <div className="border-t border-slate-200 px-4 py-4">
-                  <p className="mb-3 text-sm text-slate-600">{isInitialConnection ? 'Authorize this entity in QuickBooks to establish its first connection.' : 'Start a new QuickBooks authorization only if this connection needs repair.'}</p>
-                  <ReconnectButton
-                    key={`${clientIdentifier}-${refreshVersion}`}
-                    clientId={clientIdentifier}
-                    environments={connectableEnvironments}
-                    mode={isInitialConnection ? 'connect' : 'reconnect'}
-                    className="max-w-lg"
-                    onAuthorizationStarted={() => { authorizationStartedAt.current = Date.now(); setRefreshMessage(null) }}
-                  />
-                </div>
-              </details>
-            )}
           </Card>
 
           {client.source !== 'demo' && <EntityIntegrations key={clientIdentifier} clientId={clientIdentifier} />}

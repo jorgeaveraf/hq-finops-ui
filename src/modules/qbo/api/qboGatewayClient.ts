@@ -36,6 +36,7 @@ export type QboReconnectResponse = {
   client_id: string
   environment: QboEnvironment | string
   redirect_url?: string
+  share_url?: string
   message?: string
   request_id?: string
 }

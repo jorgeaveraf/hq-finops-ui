@@ -72,6 +72,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .icon-first-label { transition: none; }
 }
+.connection-option.icon-first-action { flex-direction: column; justify-content: center; gap: .5rem; min-height: 76px; white-space: normal; }
+.connection-option.icon-first-action > .icon-first-label { max-width: none; margin: 0; opacity: 1; }
 
 /* The light utilities above remain the source of truth. These semantic dark
    mappings keep every route, including dialogs portaled to body, on one theme. */
