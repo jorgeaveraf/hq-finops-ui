@@ -4,6 +4,7 @@ import { afterEach, describe, it, vi } from 'vitest'
 import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
 import { ClientDetailPage } from '../modules/qbo/pages/ClientDetailPage'
 import { ReconnectButton } from '../modules/qbo/components/ReconnectButton'
+import { slackConnectionMessage } from '../modules/qbo/components/slackConnectionMessage'
 import { AuthContext, type AuthContextValue } from '../modules/auth/AuthContext'
 
 vi.mock('../modules/qbo/api/qboGatewayClient', async (importOriginal) => ({
@@ -73,19 +74,14 @@ describe('FinOps client connection display', () => {
     expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Connection options' })).toBeInTheDocument()
     expect(screen.getByText('Share link expires in 24 hours')).toBeInTheDocument()
-    for (const name of ['Open QuickBooks', 'Copy link', 'Copy & open Slack', 'Compose in Gmail']) {
-      expect(screen.getByRole(name === 'Copy link' ? 'button' : 'link', { name })).toHaveClass('connection-option')
+    for (const name of ['Open QuickBooks', 'Copy link', 'Copy message & open Slack', 'Review Gmail invitation']) {
+      expect(screen.getByRole(name === 'Open QuickBooks' ? 'link' : 'button', { name })).toHaveClass('connection-option')
     }
     expect(within(screen.getByRole('group', { name: 'Connection options' })).getAllByText(/^(Open|Copy|Slack|Gmail)$/)).toHaveLength(4)
-    expect(screen.getByRole('link', { name: 'Compose in Gmail' }).querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
+    expect(screen.getByRole('button', { name: 'Review Gmail invitation' }).querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Copy & open Slack' })).toHaveAttribute('href', 'https://app.slack.com/client/')
-    const email = screen.getByRole('link', { name: 'Compose in Gmail' })
-    expect(email.getAttribute('href')).toContain('https://mail.google.com/mail/')
-    expect(email.getAttribute('href')).toContain('authuser=accounting%40headquarters.co')
-    expect(email.getAttribute('href')).toContain(encodeURIComponent(shareUrl))
-    expect(email.getAttribute('href')).toContain('Sample%20entity')
-    expect(email.getAttribute('href')).not.toContain(encodeURIComponent(gatewayUrl))
+    expect(screen.getByRole('button', { name: 'Copy message & open Slack' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Review Gmail invitation' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(shareUrl))
   })
@@ -99,6 +95,49 @@ describe('FinOps client connection display', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
     expect(await screen.findByText('The QuickBooks authorization link is invalid.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
+  })
+
+  it('copies a ready-to-paste Slack message before opening Slack', async () => {
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
+    const replace = vi.fn()
+    vi.spyOn(window, 'open').mockReturnValue({ opener: null, closed: false, location: { replace } } as unknown as Window)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl,
+    }), { status: 200 }))
+    render(<ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy message & open Slack' }))
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('https://app.slack.com/client/'))
+    expect(writeText).toHaveBeenCalledWith(slackConnectionMessage(shareUrl))
+    expect(writeText.mock.calls[0][0]).toContain(shareUrl)
+    expect(writeText.mock.calls[0][0]).toContain('Sign in to QuickBooks using the link below, then select the company whose accounting data you want to connect to HeadQuarters.')
+    expect(writeText.mock.calls[0][0]).not.toMatch(/Sample entity|FinOps|Sandbox|Production|ignore this message/)
+    expect(screen.getByRole('status')).toHaveTextContent('Choose a conversation in Slack and paste it')
+  })
+
+  it('shows the server email preview and requires a recipient before sending', async () => {
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
+    const message = { subject: 'Connect QuickBooks to HeadQuarters', text: `Open ${shareUrl}`, html: `<p>HeadQuarters invitation <a href="${shareUrl}">Connect QuickBooks</a></p>` }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
+      String(input).includes('/gmail/preview')
+        ? { from: 'accounting@headquarters.co', ...message }
+        : { client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl },
+    ), { status: 200 }))
+    const auth = { user: { name: 'HQ Accounting', email: 'accounting@headquarters.co' } } as AuthContextValue
+    render(<AuthContext.Provider value={auth}><ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" /></AuthContext.Provider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
+    expect(await screen.findByRole('heading', { name: 'Review email invitation' })).toBeInTheDocument()
+    expect(screen.getByText('accounting@headquarters.co')).toBeInTheDocument()
+    expect(screen.getByText(message.subject)).toBeInTheDocument()
+    expect(screen.getByTitle('Email invitation preview')).toHaveAttribute('srcdoc', expect.stringContaining(message.html))
+    expect(screen.getByRole('button', { name: 'Send email' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'customer@example.com' } })
+    expect(screen.getByRole('button', { name: 'Send email' })).toBeEnabled()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/preview'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/send/start'))).toBe(false)
   })
 
   it('keeps authorization primary and reloads saved status from the detail endpoint', async () => {

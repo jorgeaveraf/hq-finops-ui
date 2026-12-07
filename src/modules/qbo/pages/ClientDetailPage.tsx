@@ -34,8 +34,32 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
   const [statusError, setStatusError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [copiedEntityId, setCopiedEntityId] = useState(false)
+  const [gmailNotice, setGmailNotice] = useState<{ message: string; error: boolean } | null>(null)
   const statusActionRef = useRef<HTMLButtonElement>(null)
   const authorizationStartedAt = useRef<number | null>(null)
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const gmailError = params.get('gmail_error')
+    if (params.get('gmail_sent') === '1') {
+      setGmailNotice({ message: 'Invitation sent from your Google account.', error: false })
+    } else if (gmailError) {
+      const messages: Record<string, string> = {
+        authorization_failed: 'Google authorization was not completed. The invitation was not sent.',
+        account_mismatch: 'The Google account does not match your FinOps account. The invitation was not sent.',
+        access_unavailable: 'Your FinOps access could not be verified. The invitation was not sent.',
+        link_expired: 'The connection link expired. Create a new link before sending.',
+        api_disabled: 'The Gmail API is unavailable for this Google project.',
+        permission_denied: 'Gmail sending permission was not granted. The invitation was not sent.',
+        message_invalid: 'Gmail rejected the invitation. The email was not sent.',
+        send_unconfirmed: 'Could not confirm the send. Check your Sent folder before trying again.',
+      }
+      setGmailNotice({ message: messages[gmailError] || 'The invitation could not be sent.', error: true })
+    } else return
+    params.delete('gmail_sent')
+    params.delete('gmail_error')
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : '' }, { replace: true, state: location.state })
+  }, [location.pathname, location.search, location.state, navigate])
 
   useEffect(() => {
     const load = async () => {
@@ -158,6 +182,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
       </header>
 
       {error && <Alert title="Error" description={error} variant="error" />}
+      {gmailNotice && <div role={gmailNotice.error ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${gmailNotice.error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{gmailNotice.message}</div>}
       {deleteError && <Alert title="Delete failed" description={deleteError} variant="error" />}
       {statusError && <Alert title="Status change failed" description={statusError} variant="error" />}
       {statusMessage && <p role="status" className="text-sm text-emerald-700">{statusMessage}</p>}
