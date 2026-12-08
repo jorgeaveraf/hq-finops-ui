@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, it, vi } from 'vitest'
 import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
 import { ClientDetailPage } from '../modules/qbo/pages/ClientDetailPage'
 import { ReconnectButton } from '../modules/qbo/components/ReconnectButton'
-import { slackConnectionMessage } from '../modules/qbo/components/slackConnectionMessage'
 import { AuthContext, type AuthContextValue } from '../modules/auth/AuthContext'
 
 vi.mock('../modules/qbo/api/qboGatewayClient', async (importOriginal) => ({
@@ -73,17 +73,21 @@ describe('FinOps client connection display', () => {
     expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', gatewayUrl)
     expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Connection options' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open QuickBooks' })).not.toHaveClass('bg-hq-teal/5')
     expect(screen.getByText('Share link expires in 24 hours')).toBeInTheDocument()
-    for (const name of ['Open QuickBooks', 'Copy link', 'Copy message & open Slack', 'Review Gmail invitation']) {
+    for (const name of ['Open QuickBooks', 'Copy link', 'Review Slack invitation', 'Review Gmail invitation']) {
       expect(screen.getByRole(name === 'Open QuickBooks' ? 'link' : 'button', { name })).toHaveClass('connection-option')
     }
     expect(within(screen.getByRole('group', { name: 'Connection options' })).getAllByText(/^(Open|Copy|Slack|Gmail)$/)).toHaveLength(4)
     expect(screen.getByRole('button', { name: 'Review Gmail invitation' }).querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Copy message & open Slack' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Review Slack invitation' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Review Gmail invitation' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(shareUrl))
+    expect(await screen.findByRole('status')).toHaveTextContent('Link copied to clipboard.')
+    expect(screen.getByRole('status')).toHaveClass('bg-hq-teal/5')
+    expect(screen.getByRole('button', { name: 'Copy link' })).toHaveClass('bg-hq-teal/5')
   })
 
   it('rejects a local mock authorization URL even when marked as mock', async () => {
@@ -97,24 +101,122 @@ describe('FinOps client connection display', () => {
     expect(screen.queryByRole('link', { name: 'Open QuickBooks' })).not.toBeInTheDocument()
   })
 
-  it('copies a ready-to-paste Slack message before opening Slack', async () => {
+  it('previews a Slack invitation, selects a person, and sends only after confirmation', async () => {
     const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
-    const replace = vi.fn()
-    vi.spyOn(window, 'open').mockReturnValue({ opener: null, closed: false, location: { replace } } as unknown as Window)
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl,
-    }), { status: 200 }))
+    const message = `*Connect QuickBooks to HeadQuarters*\n<${shareUrl}|Connect QuickBooks>`
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      const result = path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Test User', email: 'user@example.test' } }
+        : path.includes('/slack/preview') ? { text: message, nonce: 'nonce-1' }
+          : path.includes('/slack/people') ? { people: [{ id: 'U87654321', name: 'Recipient', email: 'recipient@example.test' }] }
+            : path.includes('/slack/channels') ? { channels: [{ id: 'C87654321', name: 'customer-onboarding', private: false }] }
+            : path.includes('/slack/send') ? { permalink: 'https://headquarters.slack.com/archives/D123/p123' }
+              : { client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl }
+      return new Response(JSON.stringify(result), { status: 200 })
+    })
     render(<ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" />)
     fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy message & open Slack' }))
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('https://app.slack.com/client/'))
-    expect(writeText).toHaveBeenCalledWith(slackConnectionMessage(shareUrl))
-    expect(writeText.mock.calls[0][0]).toContain(shareUrl)
-    expect(writeText.mock.calls[0][0]).toContain('Sign in to QuickBooks using the link below, then select the company whose accounting data you want to connect to HeadQuarters.')
-    expect(writeText.mock.calls[0][0]).not.toMatch(/Sample entity|FinOps|Sandbox|Production|ignore this message/)
-    expect(screen.getByRole('status')).toHaveTextContent('Choose a conversation in Slack and paste it')
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Slack invitation' }))
+    expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
+    expect(screen.getByText('Test User', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText(/Connect QuickBooks: http/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/send'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Slack invitation previewed. No message was sent.')
+    fireEvent.click(screen.getByRole('button', { name: 'Review Slack invitation' }))
+    expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Search Slack people'), { target: { value: 'rec' } })
+    fireEvent.click(await screen.findByRole('button', { name: /Recipient recipient@example.test/ }))
+    expect(screen.getByPlaceholderText('Search Slack people')).toHaveValue('Recipient')
+    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send in Slack' })).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('Invitation sent in Slack.', { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View message' })).toHaveAttribute('href', 'https://headquarters.slack.com/archives/D123/p123')
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+    fireEvent.click(screen.getByRole('dialog'))
+    expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('heading', { name: 'Connect QuickBooks' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/slack/send'))).toHaveLength(1)
+  })
+
+  it('requires explicit linking after Slack returns a different email', async () => {
+    const token = 'a'.repeat(32)
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${token}`
+    sessionStorage.setItem(`finops-slack-pending-${id}`, JSON.stringify({ environment: 'sandbox', url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', shareUrl, error: null }))
+    window.history.replaceState(null, '', `/automations/qbo/clients/${id}?slack_link_ready=${token}`)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      const result = path.includes('/slack/pending') ? { user: { name: 'Slack User', email: 'slack@example.test' }, teamId: 'T12345678', shareToken: token }
+        : path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Slack User', email: 'slack@example.test' } }
+          : path.includes('/slack/preview') ? { text: `*Connect QuickBooks for Sample Entity*\n<${shareUrl}|Connect QuickBooks>`, nonce: 'nonce-1', entityName: 'Sample Entity' }
+            : { user: { name: 'Slack User', email: 'slack@example.test' } }
+      return new Response(JSON.stringify(result), { status: 200 })
+    })
+    const auth = { user: { name: 'Test User', email: 'test@headquarters.co' } } as AuthContextValue
+    render(<AuthContext.Provider value={auth}><ReconnectButton clientId={id} environment="sandbox" mode="connect" /></AuthContext.Provider>)
+    expect(await screen.findByRole('heading', { name: 'Link this Slack account?' })).toBeInTheDocument()
+    expect(screen.getByText('test@headquarters.co')).toBeInTheDocument()
+    expect(screen.getByText('slack@example.test', { exact: false })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Link Slack account' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(true))
+    expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('cancels an unwanted Slack identity without linking it or showing an error', async () => {
+    const token = 'b'.repeat(32)
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${token}`
+    sessionStorage.setItem(`finops-slack-pending-${id}`, JSON.stringify({ environment: 'sandbox', url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', shareUrl, error: null }))
+    window.history.replaceState(null, '', `/automations/qbo/clients/${id}?slack_link_ready=${token}`)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      const result = path.includes('/slack/pending') ? { user: { name: 'Slack User', email: 'slack@example.test' }, teamId: 'T12345678', shareToken: token }
+        : path.includes('/slack/status') ? { configured: true, connected: false, channelsConnected: false, user: null }
+          : {}
+      return new Response(JSON.stringify(result), { status: 200 })
+    })
+    render(<ReconnectButton clientId={id} environment="sandbox" mode="connect" />)
+    expect(await screen.findByRole('heading', { name: 'Link this Slack account?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('group', { name: 'Connection options' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Slack connection canceled.')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(false)
+    expect(fetchMock.mock.calls.some(([input, init]) => String(input).includes('/slack/pending') && init?.method === 'DELETE')).toBe(true)
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('previews the same Slack invitation for a selected channel and sends only after confirmation', async () => {
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      const result = path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Test User', email: 'user@example.test' } }
+        : path.includes('/slack/preview') ? { text: `*Connect QuickBooks to HeadQuarters*\n<${shareUrl}|Connect QuickBooks>`, nonce: 'nonce-2' }
+          : path.includes('/slack/channels') ? { channels: [{ id: 'C87654321', name: 'customer-onboarding', private: false }] }
+            : path.includes('/slack/send') ? { permalink: 'https://headquarters.slack.com/archives/C87654321/p123' }
+              : { client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl }
+      return new Response(JSON.stringify(result), { status: 200 })
+    })
+    render(<ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Slack invitation' }))
+    expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Channel' }))
+    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeDisabled()
+    fireEvent.change(screen.getByPlaceholderText('Search your Slack channels'), { target: { value: 'customer' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'customer-onboarding' }))
+    expect(screen.getByPlaceholderText('Search your Slack channels')).toHaveValue('customer-onboarding')
+    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Send in Slack' }))
+    await screen.findByText('Invitation sent in Slack.', { exact: false })
+    expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
+    const send = fetchMock.mock.calls.find(([input]) => String(input).includes('/slack/send'))
+    expect(JSON.parse(String(send?.[1]?.body))).toEqual({ nonce: 'nonce-2', channelId: 'C87654321' })
   })
 
   it('shows the server email preview and requires a recipient before sending', async () => {
@@ -131,13 +233,15 @@ describe('FinOps client connection display', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
     expect(await screen.findByRole('heading', { name: 'Review email invitation' })).toBeInTheDocument()
     expect(screen.getByText('accounting@headquarters.co')).toBeInTheDocument()
-    expect(screen.getByText(message.subject)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue(message.subject)
     expect(screen.getByTitle('Email invitation preview')).toHaveAttribute('srcdoc', expect.stringContaining(message.html))
     expect(screen.getByRole('button', { name: 'Send email' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'customer@example.com' } })
     expect(screen.getByRole('button', { name: 'Send email' })).toBeEnabled()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/preview'))).toBe(true)
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/send/start'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Gmail invitation previewed. No email was sent.')
   })
 
   it('keeps authorization primary and reloads saved status from the detail endpoint', async () => {
@@ -167,8 +271,12 @@ describe('FinOps client connection display', () => {
     now.mockReturnValue(3000)
     fireEvent.focus(window)
     expect(await screen.findByText('Saved status reloaded.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Reconnect QuickBooks' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', 'https://example.com/authorize')
     expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith(`/clients/${id}`))).toHaveLength(2)
     expect(reload).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('heading', { name: 'Reconnect QuickBooks' })).not.toBeInTheDocument()
   })
 
   it('opens an unavailable deep link with the connection filter applied', async () => {

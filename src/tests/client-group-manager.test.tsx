@@ -1,4 +1,5 @@
 import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
@@ -38,10 +39,29 @@ it('opens a focused delete dialog and offers a direct path to moving entities', 
   expect(fetchMock).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }))
   fireEvent.click(within(dialog).getByRole('button', { name: 'Move some or all entities instead' }))
   expect(within(dialog).getByRole('heading', { name: 'Move entities' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Back to delete client' })).toBeInTheDocument()
   expect(within(dialog).getByRole('button', { name: 'Select all' })).toBeInTheDocument()
   expect(within(dialog).queryByRole('button', { name: 'Delete client and all entities' })).not.toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Select north' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(within(dialog).getByRole('heading', { name: 'Abandon this process?' })).toBeInTheDocument()
+  expect(within(dialog).getByText(/No entities will be moved/)).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Keep working' }))
+  expect(within(dialog).getByRole('button', { name: 'Select north' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Back to delete client' }))
+  expect(within(dialog).getByRole('heading', { name: 'Delete client' })).toBeInTheDocument()
+  expect(within(dialog).getByLabelText(/Type Sample Group to confirm/)).toHaveValue('')
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   fireEvent.click(dialog)
-  expect(screen.queryByRole('dialog', { name: 'Move entities' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Client actions for Sample Group' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move entities' }))
+  const reopened = await screen.findByRole('dialog', { name: 'Move entities' })
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Select south' }))
+  fireEvent.click(reopened)
+  expect(within(reopened).getByRole('heading', { name: 'Abandon this process?' })).toBeInTheDocument()
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Abandon process' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 it('deletes the client with its complete entity snapshot', async () => {
@@ -58,8 +78,11 @@ it('deletes the client with its complete entity snapshot', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Client actions for Sample Group' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete client' }))
   const dialog = await screen.findByRole('dialog', { name: 'Delete client' })
-  fireEvent.change(within(dialog).getByLabelText(/Type Sample Group to confirm/), { target: { value: 'Sample Group' } })
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete client and all entities' }))
+  const confirmation = within(dialog).getByLabelText(/Type Sample Group to confirm/)
+  fireEvent.keyDown(confirmation, { key: 'Enter' })
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+  fireEvent.change(confirmation, { target: { value: 'Sample Group' } })
+  fireEvent.keyDown(confirmation, { key: 'Enter' })
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/groups/sample_group'), expect.objectContaining({ method: 'DELETE' })))
   const request = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[1]
   expect(JSON.parse(String(request?.body))).toMatchObject({ expected_entity_ids: [first.id, second.id], selected_entity_ids: [first.id, second.id] })
@@ -85,7 +108,8 @@ it('moves one selected entity and leaves the client when other entities remain',
   fireEvent.click(within(dialog).getByRole('button', { name: 'Destination client Choose a client' }))
   fireEvent.click(within(dialog).getByRole('option', { name: 'Target Group' }))
   expect(within(dialog).getByRole('button', { name: 'Move 1 entity' })).toHaveClass('icon-first-action')
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 entity' }))
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Move 1 entity' })).toHaveFocus())
+  await userEvent.keyboard('{Enter}')
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/groups/sample_group/move'), expect.objectContaining({ method: 'POST' })))
   const request = fetchMock.mock.calls.find(([input]) => String(input).includes('/groups/sample_group/move'))?.[1]
   expect(JSON.parse(String(request?.body))).toMatchObject({ destination_group: 'target_group', expected_entity_ids: [first.id, second.id], selected_entity_ids: [first.id] })
@@ -124,6 +148,9 @@ it('returns to deletion with a fresh entity snapshot after an intermediate move'
   await waitFor(() => expect(within(dialog).getByRole('heading', { name: 'Delete client' })).toBeInTheDocument())
   expect(within(dialog).getByText(/all 1 associated entity/)).toBeInTheDocument()
   expect(within(dialog).getByRole('status')).toHaveTextContent('1 entity moved to Target Group.')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(within(dialog).getByText(/entities already moved will stay/)).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Keep working' }))
   const confirmation = within(dialog).getByLabelText(/Type Sample Group to confirm/)
   expect(confirmation).toHaveValue('')
   fireEvent.change(confirmation, { target: { value: 'Sample Group' } })

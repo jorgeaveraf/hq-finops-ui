@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { X } from 'lucide-react'
 import { Button } from './Button'
+import { modalEnterAction } from './modalEnterAction'
 
 type Props = {
   open: boolean
@@ -63,7 +64,7 @@ export function ConfirmDangerModal({
   const isMatch = !requiresInput || input.trim() === confirmText
 
   return (
-    <dialog ref={dialogRef} aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onCancel={(event) => { event.preventDefault(); if (!isConfirming) handleCancel() }} className="fixed left-1/2 top-1/2 m-0 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-sm">
+    <dialog ref={dialogRef} aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onKeyDown={modalEnterAction} onCancel={(event) => { event.preventDefault(); if (!isConfirming) handleCancel() }} className="fixed left-1/2 top-1/2 m-0 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-sm">
         <div className="flex items-start justify-between px-6 py-5 border-b border-slate-100">
           <div>
             <h2 ref={titleRef} tabIndex={-1} id={titleId} className="text-lg font-semibold text-slate-900 outline-none">{title}</h2>
@@ -105,6 +106,7 @@ export function ConfirmDangerModal({
             {cancelLabel}
           </Button>
           <Button
+            data-modal-primary
             onClick={handleConfirm}
             disabled={!isMatch || isConfirming}
             variant={danger ? 'danger' : 'primary'}

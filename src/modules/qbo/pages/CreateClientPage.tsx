@@ -6,6 +6,7 @@ import { Alert } from '../../../components/Alert'
 import { Button } from '../../../components/Button'
 import { FilterDropdown } from '../../../components/FilterDropdown'
 import { InfoTooltip } from '../../../components/InfoTooltip'
+import { modalEnterAction } from '../../../components/modalEnterAction'
 import { TextField } from '../../../components/TextField'
 import { createClient, describeGatewayError } from '../api/qboGatewayClient'
 import type { QboEnvironment } from '../api/qboGatewayClient'
@@ -134,6 +135,7 @@ export function CreateClientPage() {
   return (
       <dialog
         ref={dialogRef}
+        onKeyDown={modalEnterAction}
         aria-labelledby="create-entity-title"
         onCancel={(event) => { event.preventDefault(); cancel() }}
         className="fixed inset-0 m-auto max-h-[min(90vh,760px)] w-[calc(100%-2rem)] max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/55 backdrop:backdrop-blur-sm open:flex"
@@ -227,7 +229,7 @@ export function CreateClientPage() {
 
           <div data-dialog-footer className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-7">
             <Button type="button" variant="secondary" onClick={cancel} disabled={isSubmitting}>Cancel</Button>
-            <Button type="submit" disabled={isSubmitting || groupsLoading || Boolean(groupsError)}>
+            <Button data-modal-primary type="submit" disabled={isSubmitting || groupsLoading || Boolean(groupsError)}>
               {isSubmitting ? 'Creating...' : 'Create entity'}
             </Button>
           </div>

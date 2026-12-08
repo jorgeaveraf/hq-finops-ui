@@ -27,7 +27,6 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
   const [isDeleting, setIsDeleting] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null)
-  const [refreshVersion, setRefreshVersion] = useState(0)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [showDeactivateModal, setShowDeactivateModal] = useState(false)
   const [isChangingStatus, setIsChangingStatus] = useState(false)
@@ -42,7 +41,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
     const params = new URLSearchParams(location.search)
     const gmailError = params.get('gmail_error')
     if (params.get('gmail_sent') === '1') {
-      setGmailNotice({ message: 'Invitation sent from your Google account.', error: false })
+      setGmailNotice({ message: 'Invitation sent.', error: false })
     } else if (gmailError) {
       const messages: Record<string, string> = {
         authorization_failed: 'Google authorization was not completed. The invitation was not sent.',
@@ -87,7 +86,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
       authorizationStartedAt.current = null
       setIsRefreshing(true)
       getClient(clientId)
-        .then((data) => { if (mounted) { setClient(data); setRefreshVersion((version) => version + 1); setRefreshMessage('Saved status reloaded.') } })
+        .then((data) => { if (mounted) { setClient(data); setRefreshMessage('Saved status reloaded.') } })
         .catch((err) => { if (mounted) setError(describeGatewayError(err, 'Unable to reload saved status.')) })
         .finally(() => { if (mounted) setIsRefreshing(false) })
     }
@@ -154,7 +153,6 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
     setError(null)
     try {
       setClient(await getClient(clientId))
-      setRefreshVersion((version) => version + 1)
       setRefreshMessage('Saved status reloaded.')
     } catch (err) {
       setError(describeGatewayError(err, 'Unable to reload saved status.'))
@@ -212,9 +210,11 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
                     <span className="min-w-20 font-medium text-slate-900">{environment === 'prod' ? 'Production' : 'Sandbox'}</span>
                     <span className={`inline-flex items-center gap-1.5 font-medium ${status.tone === 'success' ? 'text-emerald-700' : status.tone === 'warning' ? 'text-amber-800' : 'text-slate-600'}`}><span className={`h-2 w-2 rounded-full ${status.tone === 'success' ? 'bg-emerald-500' : status.tone === 'warning' ? 'bg-amber-500' : 'bg-slate-400'}`} aria-hidden="true" />{credential ? status.label : 'Not connected'}</span>
                     {canManageConnection && client.source !== 'demo' && recordStatus === 'active' && connectableEnvironments.includes(environment) && <ReconnectButton
-                      key={`${clientIdentifier}-${environment}-${refreshVersion}`}
+                      key={`${clientIdentifier}-${environment}`}
                       clientId={clientIdentifier}
                       entityName={getClientName(client)}
+                      clientGroup={client.client_group}
+                      clientGroupDisplayName={client.client_group_display_name}
                       environment={environment}
                       mode={credential ? 'reconnect' : 'connect'}
                       compact

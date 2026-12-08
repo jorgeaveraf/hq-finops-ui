@@ -5,6 +5,7 @@ import { InfoTooltip } from '../../components/InfoTooltip'
 import { permissionName } from './accessLabels'
 import { useAuth } from './useAuth'
 import { AccountNavigation } from './AccountNavigation'
+import { SlackConnection } from './SlackConnection'
 import { ArrowUpRight, Building2, ChevronDown, Moon, ShieldCheck, Sun } from 'lucide-react'
 import { useTheme } from '../../theme'
 
@@ -96,6 +97,7 @@ export function AccessHomePage() {
         </div>
       </div> : <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No access assigned yet. Ask an administrator to choose your entities and permissions.</p>}
     </section>
+    <SlackConnection />
     <section aria-labelledby="appearance-title" className="mt-10 border-t border-slate-200 pt-6">
       <h2 id="appearance-title" className="text-base font-semibold text-slate-950">Preferences</h2>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">

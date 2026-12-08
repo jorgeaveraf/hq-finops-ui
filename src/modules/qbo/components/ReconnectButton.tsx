@@ -1,17 +1,20 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowLeft, Check, Copy, ExternalLink, Link2, LoaderCircle, Send, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, ExternalLink, Hash, Link2, LoaderCircle, LockKeyhole, Send, X } from 'lucide-react'
 import { Button } from '../../../components/Button'
+import { modalEnterAction } from '../../../components/modalEnterAction'
+import { AuthContext } from '../../auth/AuthContext'
 import { apiRequest } from '../../../api/finopsApi'
 import gmailIcon from '../../../assets/gmail.svg'
 import slackIcon from '../../../assets/slack.svg'
 import { describeGatewayError, fetchReconnectLink } from '../api/qboGatewayClient'
 import type { QboEnvironment } from '../api/qboGatewayClient'
-import { slackConnectionMessage } from './slackConnectionMessage'
 
 type ReconnectButtonProps = {
   clientId: string
   entityName?: string
+  clientGroup?: string | null
+  clientGroupDisplayName?: string | null
   environment?: QboEnvironment | string
   environments?: ReadonlyArray<QboEnvironment | string>
   mode?: 'connect' | 'reconnect'
@@ -22,12 +25,18 @@ type ReconnectButtonProps = {
 
 type LinkState = { environment: string; url: string | null; shareUrl: string | null; error: string | null }
 const MIN_PREPARATION_MS = 750
-const SLACK_URL = 'https://app.slack.com/client/'
-type EmailPreview = { from: string; subject: string; text: string; html: string }
+type EmailPreview = { from: string; entityName: string; subject: string; text: string; html: string }
+type SlackPerson = { id: string; name: string; email: string }
+type SlackChannel = { id: string; name: string; private: boolean }
+type SlackPreview = { text: string; nonce: string; entityName: string }
+type SlackStatus = { configured: boolean; connected: boolean; channelsConnected: boolean; user: { name: string; email: string } | null }
+type SlackPending = { user: { name: string; email: string }; teamId: string; shareToken: string }
 
 export function ReconnectButton({
   clientId,
   entityName,
+  clientGroup,
+  clientGroupDisplayName,
   environment,
   environments,
   mode = 'reconnect',
@@ -35,12 +44,47 @@ export function ReconnectButton({
   compact = false,
   onAuthorizationStarted,
 }: ReconnectButtonProps) {
+  const finopsEmail = useContext(AuthContext)?.user?.email
   const [link, setLink] = useState<LinkState | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [selectedOption, setSelectedOption] = useState<'open' | 'copy' | 'slack' | 'gmail' | null>(null)
   const [gmailBusy, setGmailBusy] = useState(false)
   const [emailPreview, setEmailPreview] = useState<EmailPreview | null>(null)
   const [recipient, setRecipient] = useState('')
+  const [invitationName, setInvitationName] = useState('')
+  const [emailSubject, setEmailSubject] = useState('')
   const [slackBusy, setSlackBusy] = useState(false)
+  const [slackConnectPrompt, setSlackConnectPrompt] = useState(false)
+  const [slackPending, setSlackPending] = useState<SlackPending | null>(null)
+  const [slackPreview, setSlackPreview] = useState<SlackPreview | null>(null)
+  const [slackStatus, setSlackStatus] = useState<SlackStatus | null>(null)
+  const [slackPeople, setSlackPeople] = useState<SlackPerson[]>([])
+  const [slackChannels, setSlackChannels] = useState<SlackChannel[]>([])
+  const [slackTarget, setSlackTarget] = useState<'person' | 'channel'>('person')
+  const [slackSearch, setSlackSearch] = useState('')
+  const [slackRecipient, setSlackRecipient] = useState<SlackPerson | null>(null)
+  const [slackChannel, setSlackChannel] = useState<SlackChannel | null>(null)
+  const [slackSent, setSlackSent] = useState<string | null>(null)
+  const suggestedName = useMemo(() => {
+    const prefix = (clientGroupDisplayName || clientGroup || '').trim()
+    const words = (entityName || '').split(/[_\s-]+/).filter(Boolean)
+    const groupKey = (clientGroup || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    let used = 0
+    let joined = ''
+    while (used < words.length && groupKey.startsWith(joined + words[used].toLowerCase())) {
+      joined += words[used].toLowerCase(); used++
+      if (joined === groupKey) break
+    }
+    const remainder = joined === groupKey ? words.slice(used) : words
+    return [prefix, ...remainder.map((word) => word.length <= 2 ? word.toUpperCase()
+      : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())].filter(Boolean).join(' ') || 'Entity'
+  }, [clientGroup, clientGroupDisplayName, entityName])
+  const invitationNameValid = invitationName.trim().length > 0 && invitationName.length <= 100
+    && !/[\r\n<>_]/.test(invitationName) && invitationName.split(/\s+/).every((word) => word === word.toUpperCase()
+      || word === word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+  const subjectValid = emailSubject.trim().length > 0 && emailSubject.length <= 150 && !/[\r\n<>]/.test(emailSubject)
+  const formatName = (value: string) => value.replace(/_/g, ' ').split(/(\s+)/).map((part) =>
+    /^\s+$/.test(part) || !part ? part : part === part.toUpperCase() ? part : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join('')
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const previewObserverRef = useRef<ResizeObserver | null>(null)
@@ -68,7 +112,79 @@ export function ReconnectButton({
     }
   }, [isOpen])
 
+  useEffect(() => {
+    if (slackPreview || emailPreview) titleRef.current?.focus()
+  }, [slackPreview, emailPreview])
+
   useEffect(() => () => previewObserverRef.current?.disconnect(), [])
+  useEffect(() => {
+    if (!link?.shareUrl || !invitationNameValid) return
+    if (slackPreview && slackPreview.entityName !== invitationName) {
+      let cancelled = false
+      const timer = window.setTimeout(() => {
+        void apiRequest<SlackPreview>('/auth/slack/preview', { method: 'POST', body: JSON.stringify({ shareToken: link.shareUrl!.split('/').at(-1), entityName: invitationName }) })
+          .then((preview) => { if (!cancelled) setSlackPreview({ ...preview, entityName: preview.entityName || invitationName }) })
+          .catch(() => { if (!cancelled) setFeedback('Could not update the invitation preview.') })
+      }, 250)
+      return () => { cancelled = true; window.clearTimeout(timer) }
+    }
+    if (emailPreview && subjectValid && (emailPreview.entityName !== invitationName || emailPreview.subject !== emailSubject)) {
+      let cancelled = false
+      const timer = window.setTimeout(() => {
+        void apiRequest<EmailPreview>('/auth/google/gmail/preview', { method: 'POST', body: JSON.stringify({ shareToken: link.shareUrl!.split('/').at(-1), entityName: invitationName, subject: emailSubject }) })
+          .then((preview) => { if (!cancelled) setEmailPreview({ ...preview, entityName: preview.entityName || invitationName }) })
+          .catch(() => { if (!cancelled) setFeedback('Could not update the invitation preview.') })
+      }, 250)
+      return () => { cancelled = true; window.clearTimeout(timer) }
+    }
+  }, [link, invitationName, invitationNameValid, emailSubject, subjectValid, slackPreview, emailPreview])
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get('slack_link_ready')
+    const error = params.get('slack_error')
+    if (!token && !error) return
+    const saved = sessionStorage.getItem(`finops-slack-pending-${clientId}`)
+    if (saved) {
+      try {
+        const restored = JSON.parse(saved) as LinkState
+        if (restored.shareUrl && (!token || restored.shareUrl.endsWith(`/${token}`))) {
+          setLink(restored)
+          setSelectedOption('slack')
+          if (token) void apiRequest<SlackPending>('/auth/slack/pending')
+            .then((pending) => { if (pending.shareToken === token) { setSlackPending(pending); setSlackConnectPrompt(true) }
+              else setFeedback('Slack authorization expired. Try again.') })
+            .catch(() => setFeedback('Slack authorization expired. Try again.'))
+          else setFeedback({
+            session_expired: 'Your FinOps session expired during Slack authorization. Sign in again and retry.',
+            link_expired: 'The connection link expired. Create a new link before trying Slack again.',
+            authorization_failed: 'Slack authorization did not complete. Try Slack again.',
+          }[error || ''] || 'Slack authorization did not complete. Try Slack again.')
+        }
+      } catch { /* An expired local state is ignored. */ }
+    }
+    sessionStorage.removeItem(`finops-slack-pending-${clientId}`)
+    params.delete('slack_link_ready')
+    params.delete('slack_error')
+    history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`)
+  }, [clientId])
+  useEffect(() => {
+    if (!slackPreview) return
+    if ((slackTarget === 'person' && slackRecipient) || (slackTarget === 'channel' && slackChannel)) return
+    if (slackSearch.trim().length < 2) { setSlackPeople([]); setSlackChannels([]); return }
+    let active = true
+    const timer = window.setTimeout(() => {
+      if (slackTarget === 'person') {
+        void apiRequest<{ people: SlackPerson[] }>(`/auth/slack/people?q=${encodeURIComponent(slackSearch)}`)
+          .then((data) => { if (active) setSlackPeople(data.people) })
+          .catch(() => { if (active) setFeedback('Could not load Slack people.') })
+      } else {
+        void apiRequest<{ channels: SlackChannel[] }>(`/auth/slack/channels?q=${encodeURIComponent(slackSearch)}`)
+          .then((data) => { if (active) setSlackChannels(data.channels) })
+          .catch(() => { if (active) setFeedback('Could not load Slack channels.') })
+      }
+    }, 250)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [slackPreview, slackSearch, slackTarget, slackRecipient, slackChannel])
   useEffect(() => {
     if (!emailPreview) previewObserverRef.current?.disconnect()
   }, [emailPreview])
@@ -77,6 +193,27 @@ export function ReconnectButton({
     previewObserverRef.current?.disconnect()
     const document = frame.contentDocument
     if (!document?.body) return
+    const name = document.querySelector<HTMLElement>('[data-invitation-name]')
+    if (name) {
+      name.contentEditable = 'true'
+      name.tabIndex = 0
+      name.title = 'Click to edit the name shown to the recipient'
+      name.setAttribute('role', 'textbox')
+      name.setAttribute('aria-label', 'Name shown to recipient')
+      name.style.cssText = 'cursor:text;color:#087f83;background:#e8f7f7;border-bottom:1px solid #168d91;border-radius:2px;padding:1px 2px;outline-offset:3px'
+      name.before(document.createTextNode('['))
+      name.after(document.createTextNode(']'))
+      name.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); name.blur() } })
+      name.addEventListener('blur', () => {
+        const next = formatName((name.textContent || '').trim())
+        if (next !== invitationName) {
+          setEmailSubject((current) => current === `Connect QuickBooks for ${invitationName}` ? `Connect QuickBooks for ${next}` : current)
+          setInvitationName(next)
+          setFeedback(null)
+        }
+      })
+    }
+    document.querySelectorAll('a').forEach((anchor) => anchor.addEventListener('click', (event) => event.preventDefault()))
     const resize = () => {
       frame.style.height = `${Math.ceil(Math.max(document.body.scrollHeight, document.documentElement.scrollHeight))}px`
     }
@@ -92,13 +229,26 @@ export function ReconnectButton({
     requestId.current += 1
     setLink(null)
     setFeedback(null)
+    setSelectedOption(null)
     setEmailPreview(null)
     setRecipient('')
+    setSlackPreview(null)
+    setSlackConnectPrompt(false)
+    setSlackPending(null)
+    setSlackTarget('person')
+    setSlackSearch('')
+    setSlackRecipient(null)
+    setSlackChannel(null)
+    setSlackSent(null)
   }
 
   const startAuthorization = async (env: QboEnvironment | string) => {
     const currentRequest = ++requestId.current
     setFeedback(null)
+    setSelectedOption(null)
+    setSlackConnectPrompt(false)
+    setSlackPending(null)
+    setSlackSent(null)
     setLink({ environment: env, url: null, shareUrl: null, error: null })
     const [result] = await Promise.allSettled([
       fetchReconnectLink({ clientId, environment: env as QboEnvironment }),
@@ -121,6 +271,7 @@ export function ReconnectButton({
   }
 
   const copyLink = async (url: string) => {
+    setSlackSent(null)
     try {
       await navigator.clipboard.writeText(url)
       setFeedback('Link copied to clipboard.')
@@ -129,37 +280,108 @@ export function ReconnectButton({
     }
   }
 
-  const openSlack = async () => {
-    if (!link?.shareUrl || slackBusy) return
+  const beginSlackPreview = async (current: LinkState) => {
+    if (!current.shareUrl || slackBusy) return
     setSlackBusy(true)
     setFeedback(null)
-    let slackWindow: Window | null = null
+    setSlackSent(null)
     try {
-      const copying = navigator.clipboard.writeText(slackConnectionMessage(link.shareUrl))
-      slackWindow = window.open('about:blank', '_blank')
-      if (slackWindow) slackWindow.opener = null
-      await copying
-      if (slackWindow && !slackWindow.closed) slackWindow.location.replace(SLACK_URL)
-      else window.location.assign(SLACK_URL)
-      setFeedback('Message copied. Choose a conversation in Slack and paste it.')
-    } catch {
-      slackWindow?.close()
-      setFeedback('Could not copy the message. Allow clipboard access and try again.')
+      const token = current.shareUrl.split('/').at(-1)
+      const status = await apiRequest<SlackStatus>('/auth/slack/status')
+      setSlackStatus(status)
+      if (!status.configured) { setFeedback('Slack is not configured yet.'); return }
+      if (!status.connected || !status.channelsConnected) {
+        const start = await apiRequest<{ authorization_url: string }>('/auth/slack/start', {
+          method: 'POST', body: JSON.stringify({ shareToken: token }),
+        })
+        const authorization = new URL(start.authorization_url)
+        if (authorization.protocol !== 'https:' || authorization.hostname !== 'slack.com') throw new Error('Invalid Slack authorization URL')
+        sessionStorage.setItem(`finops-slack-pending-${clientId}`, JSON.stringify(current))
+        window.location.assign(authorization.href)
+        return
+      }
+      const preview = await apiRequest<SlackPreview>('/auth/slack/preview', {
+        method: 'POST', body: JSON.stringify({ shareToken: token, entityName: invitationName || suggestedName }),
+      })
+      setInvitationName(preview.entityName || invitationName || suggestedName)
+      setSlackPreview({ ...preview, entityName: preview.entityName || invitationName || suggestedName })
+      setSlackTarget('person')
+      setSlackSearch('')
+      setSlackRecipient(null)
+      setSlackChannel(null)
+      setSlackSent(null)
+    } catch (error) {
+      setFeedback(describeGatewayError(error, 'Could not prepare the Slack invitation.'))
     } finally {
       setSlackBusy(false)
     }
+  }
+
+  const confirmSlackLink = async () => {
+    if (!link?.shareUrl || !slackPending || slackBusy) return
+    setSlackBusy(true)
+    setFeedback(null)
+    try {
+      await apiRequest('/auth/slack/confirm', {
+        method: 'POST', body: JSON.stringify({ shareToken: slackPending.shareToken }),
+      })
+      setSlackPending(null)
+      setSlackConnectPrompt(false)
+      await beginSlackPreview(link)
+    } catch (error) {
+      setFeedback(describeGatewayError(error, 'Could not link your Slack account.'))
+    } finally {
+      setSlackBusy(false)
+    }
+  }
+
+  const cancelSlackLink = async () => {
+    if (slackBusy) return
+    setSlackBusy(true)
+    setFeedback(null)
+    try {
+      await apiRequest('/auth/slack/pending', { method: 'DELETE' })
+      setSlackConnectPrompt(false)
+      setSlackPending(null)
+      setSelectedOption(null)
+      setFeedback('Slack connection canceled.')
+    } catch (error) { setFeedback(describeGatewayError(error, 'Could not cancel Slack authorization.')) }
+    finally { setSlackBusy(false) }
+  }
+
+  const sendSlack = async () => {
+    if (!slackPreview || slackPreview.entityName !== invitationName || slackBusy || (slackTarget === 'person' ? !slackRecipient : !slackChannel)) return
+    setSlackBusy(true)
+    setFeedback(null)
+    try {
+      const result = await apiRequest<{ permalink: string | null }>('/auth/slack/send', {
+        method: 'POST', body: JSON.stringify({ nonce: slackPreview.nonce,
+          ...(slackTarget === 'person' ? { recipientId: slackRecipient!.id } : { channelId: slackChannel!.id }) }),
+      })
+      setSlackSent(result.permalink || 'sent')
+      setFeedback('Invitation sent in Slack.')
+      setSlackPreview(null)
+      setSlackSearch('')
+      setSlackRecipient(null)
+      setSlackChannel(null)
+    } catch (error) {
+      setFeedback(describeGatewayError(error, 'Slack could not confirm delivery. Check the conversation before retrying.'))
+    } finally { setSlackBusy(false) }
   }
 
   const openEmailPreview = async () => {
     if (!link?.shareUrl || gmailBusy) return
     setGmailBusy(true)
     setFeedback(null)
+    setSlackSent(null)
     try {
       const shareToken = link.shareUrl.split('/').at(-1)
       const preview = await apiRequest<EmailPreview>('/auth/google/gmail/preview', {
-        method: 'POST', body: JSON.stringify({ shareToken }),
+        method: 'POST', body: JSON.stringify({ shareToken, entityName: invitationName || suggestedName, subject: emailSubject || `Connect QuickBooks for ${invitationName || suggestedName}` }),
       })
-      setEmailPreview(preview)
+      setInvitationName(preview.entityName || invitationName || suggestedName)
+      setEmailSubject(preview.subject)
+      setEmailPreview({ ...preview, entityName: preview.entityName || invitationName || suggestedName })
     } catch (error) {
       setFeedback(describeGatewayError(error, 'Could not load the email preview.'))
     } finally {
@@ -168,12 +390,12 @@ export function ReconnectButton({
   }
 
   const sendEmail = async () => {
-    if (!link?.shareUrl || !emailPreview || gmailBusy) return
+    if (!link?.shareUrl || !emailPreview || emailPreview.entityName !== invitationName || emailPreview.subject !== emailSubject || gmailBusy) return
     setGmailBusy(true)
     setFeedback(null)
     try {
       const result = await apiRequest<{ authorization_url: string }>('/auth/google/gmail/send/start', {
-        method: 'POST', body: JSON.stringify({ shareToken: link.shareUrl.split('/').at(-1), recipient: recipient.trim() }),
+        method: 'POST', body: JSON.stringify({ shareToken: link.shareUrl.split('/').at(-1), recipient: recipient.trim(), entityName: invitationName, subject: emailSubject }),
       })
       const authorization = new URL(result.authorization_url)
       if (authorization.protocol !== 'https:' || authorization.hostname !== 'accounts.google.com') throw new Error('Invalid Google authorization URL')
@@ -186,6 +408,10 @@ export function ReconnectButton({
 
   const optionClass = 'icon-first-action connection-option w-full rounded-xl px-2 py-3 text-center text-xs font-medium text-slate-800 transition-colors hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:cursor-not-allowed disabled:opacity-50'
   const iconClass = 'h-5 w-5 shrink-0 text-hq-teal'
+  const previewFeedback = feedback?.endsWith('No message was sent.') || feedback?.endsWith('No email was sent.')
+  const neutralFeedback = feedback === 'Slack connection canceled.'
+  const successfulFeedback = Boolean(feedback && (previewFeedback || feedback.startsWith('Link copied')
+    || feedback.startsWith('QuickBooks opened') || feedback.startsWith('Invitation sent')))
 
   return (
     <div className={clsx(className)}>
@@ -204,15 +430,15 @@ export function ReconnectButton({
       )}
       {isOpen && <dialog
         ref={dialogRef}
+        onKeyDown={modalEnterAction}
         aria-modal="true"
         aria-labelledby={titleId}
-        onCancel={(event) => { event.preventDefault(); close() }}
-        onClick={(event) => { if (event.target === event.currentTarget) close() }}
+        onCancel={(event) => event.preventDefault()}
         className={clsx('fixed left-1/2 top-1/2 m-0 flex max-h-[90vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-sm', emailPreview ? 'max-w-2xl' : 'max-w-lg')}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
           <div>
-            <h2 ref={titleRef} tabIndex={-1} id={titleId} className="text-lg font-semibold text-slate-900 outline-none">{emailPreview ? 'Review email invitation' : `${mode === 'connect' ? 'Connect' : 'Reconnect'} QuickBooks`}</h2>
+            <h2 ref={titleRef} tabIndex={-1} id={titleId} className="text-lg font-semibold text-slate-900 outline-none">{emailPreview ? 'Review email invitation' : slackPreview ? 'Review Slack invitation' : slackConnectPrompt ? 'Link this Slack account?' : `${mode === 'connect' ? 'Connect' : 'Reconnect'} QuickBooks`}</h2>
             <p className="mt-1 text-sm text-slate-600">{entityName ?? 'This entity'} · {link.environment === 'prod' ? 'Production' : 'Sandbox'}</p>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><X className="h-5 w-5" aria-hidden="true" /></button>
@@ -220,34 +446,74 @@ export function ReconnectButton({
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           {isLoading && <div role="status" className="flex items-center gap-3 text-sm text-slate-700"><LoaderCircle className="h-5 w-5 animate-spin text-hq-teal motion-reduce:animate-none" aria-hidden="true" />Getting your QuickBooks link…</div>}
           {link.error && <div className="space-y-4"><p role="alert" className="text-sm text-rose-700">{link.error}</p><Button type="button" variant="secondary" size="sm" onClick={() => void startAuthorization(link.environment)}>Try again</Button></div>}
-          {link.url && !emailPreview && <>
+          {slackConnectPrompt && <div className="space-y-4 text-sm text-slate-700">
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Slack account</p><p className="mt-1 font-semibold text-slate-900">{slackPending?.user.name}</p><p className="break-all text-slate-600">{slackPending?.user.email}</p></div>
+              <div className="border-t border-slate-200 pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">FinOps account</p><p className="mt-1 break-all font-medium text-slate-900">{finopsEmail || 'Your current account'}</p></div>
+            </div>
+            <p>Invitations you approve will be sent as this Slack account.</p>
+            {feedback && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-rose-700">{feedback}</p>}
+          </div>}
+          {link.url && !emailPreview && !slackPreview && !slackConnectPrompt && <>
             <div role="group" aria-label="Connection options" className="grid grid-cols-4 gap-2">
-              <a href={link.url} target="_blank" rel="noopener noreferrer" aria-label="Open QuickBooks" onClick={() => { onAuthorizationStarted?.(); setFeedback('QuickBooks opened in a new tab.') }} className={clsx(optionClass, 'bg-hq-teal/5 text-hq-teal')}><ExternalLink className={iconClass} aria-hidden="true" /><span className="icon-first-label">Open</span></a>
-              <button type="button" aria-label="Copy link" disabled={!link.shareUrl} onClick={() => void copyLink(link.shareUrl!)} className={optionClass}><Copy className={iconClass} aria-hidden="true" /><span className="icon-first-label">Copy</span></button>
-              <button type="button" aria-label="Copy message & open Slack" disabled={!link.shareUrl || slackBusy} onClick={() => void openSlack()} className={optionClass}><img src={slackIcon} alt="" className="h-5 w-5 shrink-0" /><span className="icon-first-label">Slack</span></button>
-              <button type="button" aria-label="Review Gmail invitation" disabled={!link.shareUrl || gmailBusy} onClick={() => void openEmailPreview()} className={optionClass}><img src={gmailIcon} alt="" className="h-5 w-5 shrink-0" /><span className="icon-first-label">Gmail</span></button>
+              <a href={link.url} target="_blank" rel="noopener noreferrer" aria-label="Open QuickBooks" onClick={() => { onAuthorizationStarted?.(); setSlackSent(null); setSelectedOption('open'); setFeedback('QuickBooks opened in a new tab.') }} className={clsx(optionClass, selectedOption === 'open' && 'bg-hq-teal/5 text-hq-teal')}><ExternalLink className={iconClass} aria-hidden="true" /><span className="icon-first-label">Open</span></a>
+              <button type="button" aria-label="Copy link" disabled={!link.shareUrl} onClick={() => { setSelectedOption('copy'); void copyLink(link.shareUrl!) }} className={clsx(optionClass, selectedOption === 'copy' && 'bg-hq-teal/5 text-hq-teal')}><Copy className={iconClass} aria-hidden="true" /><span className="icon-first-label">Copy</span></button>
+              <button type="button" aria-label="Review Slack invitation" disabled={!link.shareUrl || slackBusy} onClick={() => { setSelectedOption('slack'); void beginSlackPreview(link) }} className={clsx(optionClass, selectedOption === 'slack' && 'bg-hq-teal/5 text-hq-teal')}><img src={slackIcon} alt="" className="h-5 w-5 shrink-0" /><span className="icon-first-label">Slack</span></button>
+              <button type="button" aria-label="Review Gmail invitation" disabled={!link.shareUrl || gmailBusy} onClick={() => { setSelectedOption('gmail'); void openEmailPreview() }} className={clsx(optionClass, selectedOption === 'gmail' && 'bg-hq-teal/5 text-hq-teal')}><img src={gmailIcon} alt="" className="h-5 w-5 shrink-0" /><span className="icon-first-label">Gmail</span></button>
             </div>
             {link.shareUrl && <p className="mt-4 text-center text-xs text-slate-500">Share link expires in 24 hours</p>}
             {!link.shareUrl && <p role="status" className="mt-3 text-sm text-amber-800">Sharing is unavailable right now. You can still open QuickBooks directly.</p>}
-            {feedback && <p role="status" className={clsx('mt-4 flex items-start gap-2 text-sm', feedback.startsWith('Could not') ? 'text-rose-700' : 'text-slate-600')}>{!feedback.startsWith('Could not') && <Check className="mt-0.5 h-4 w-4 shrink-0 text-hq-teal" aria-hidden="true" />}{feedback}</p>}
+            {feedback && <p role={successfulFeedback || neutralFeedback ? 'status' : 'alert'} className={clsx('mt-4 flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm', successfulFeedback ? 'bg-hq-teal/5 text-hq-teal' : neutralFeedback ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-700')}>{successfulFeedback && <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}{feedback}{slackSent && slackSent !== 'sent' && <> <a href={slackSent} target="_blank" rel="noopener noreferrer" className="font-medium underline">View message</a></>}</p>}
           </>}
+          {slackPreview && <div className="space-y-4 text-sm">
+              <div className="flex items-center gap-2"><span className="font-medium text-slate-600">From</span><span>{slackStatus?.user?.name || slackStatus?.user?.email}</span></div>
+              <div role="group" aria-label="Slack destination" className="inline-flex rounded-lg border border-slate-200 p-1">
+                {(['person', 'channel'] as const).map((target) => <button key={target} type="button" aria-pressed={slackTarget === target} onClick={() => { setSlackTarget(target); setSlackSearch(''); setSlackRecipient(null); setSlackChannel(null); setFeedback(null) }} className={clsx('rounded-md px-3 py-1.5 font-medium', slackTarget === target ? 'bg-hq-teal text-white' : 'text-slate-600 hover:bg-slate-50')}>{target === 'person' ? 'Person' : 'Channel'}</button>)}
+              </div>
+              <label htmlFor={`${titleId}-slack-search`} className="block font-medium text-slate-600">{slackTarget === 'person' ? 'To' : 'Channel'}</label>
+              <input id={`${titleId}-slack-search`} value={slackSearch} onChange={(event) => { setSlackSearch(event.target.value); setSlackRecipient(null); setSlackChannel(null) }} placeholder={slackTarget === 'person' ? 'Search Slack people' : 'Search your Slack channels'} className="input-base w-full" />
+              {slackTarget === 'person' ? (
+                slackRecipient ? <p className="text-hq-teal">Selected: {slackRecipient.name} ({slackRecipient.email})</p>
+                  : slackSearch.trim().length < 2 ? <p className="text-xs text-slate-500">Type at least two characters to find a person.</p>
+                    : <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200">{slackPeople.filter((person) => person.email.toLowerCase() !== slackStatus?.user?.email.toLowerCase()).map((person) => <button key={person.id} type="button" onClick={() => { setSlackRecipient(person); setSlackSearch(person.name); window.setTimeout(() => dialogRef.current?.querySelector<HTMLButtonElement>('[data-modal-primary]')?.focus(), 0) }} className="block w-full border-b border-slate-100 px-3 py-2 text-left hover:bg-slate-50">{person.name} <span className="text-slate-500">{person.email}</span></button>)}</div>
+              ) : (
+                slackChannel ? <p className="flex items-center gap-1 text-hq-teal">Selected: {slackChannel.private ? <LockKeyhole className="h-4 w-4" aria-hidden="true" /> : <Hash className="h-4 w-4" aria-hidden="true" />}{slackChannel.name}</p>
+                  : slackSearch.trim().length < 2 ? <p className="text-xs text-slate-500">Type at least two characters to find a channel you belong to.</p>
+                    : <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200">{slackChannels.map((channel) => <button key={channel.id} type="button" onClick={() => { setSlackChannel(channel); setSlackSearch(channel.name); window.setTimeout(() => dialogRef.current?.querySelector<HTMLButtonElement>('[data-modal-primary]')?.focus(), 0) }} className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left hover:bg-slate-50">{channel.private ? <LockKeyhole className="h-4 w-4 text-slate-500" aria-hidden="true" /> : <Hash className="h-4 w-4 text-slate-500" aria-hidden="true" />}{channel.name}</button>)}</div>
+              )}
+              <p className="text-xs text-slate-500">Edit the highlighted name. Brackets won't appear in the sent message.</p>
+              <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <img src={slackIcon} alt="" className="mb-3 h-5 w-5" />
+                <p className="text-slate-800">Connect QuickBooks for <span className="text-hq-teal">[</span><span key={slackPreview.entityName} contentEditable suppressContentEditableWarning role="textbox" aria-label="Name shown to recipient" tabIndex={0} title="Click to edit the name shown to the recipient" className="min-w-4 cursor-text rounded-sm border-b border-hq-teal bg-hq-teal/10 px-0.5 text-hq-teal outline-offset-2 focus:bg-hq-teal/20" onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} onBlur={(event) => { const next = formatName((event.currentTarget.textContent || '').trim()); if (next !== invitationName) { setInvitationName(next); setFeedback(null) } }}>{invitationName}</span><span className="text-hq-teal">]</span></p>
+                <p className="mt-4 whitespace-pre-wrap text-slate-800" style={{ overflowWrap: 'anywhere' }}>{slackPreview.text.slice(slackPreview.text.indexOf('\n') + 1).trimStart().replaceAll(slackPreview.entityName, invitationName).replace(/<([^|>]+)\|([^>]+)>/g, '$2: $1')}</p>
+              </div>
+              {feedback && <p role="alert" className="text-rose-700">{feedback}</p>}
+          </div>}
           {emailPreview && <div className="space-y-4">
             <div className="grid gap-3 text-sm sm:grid-cols-[5rem_1fr] sm:items-center">
               <span className="font-medium text-slate-600">From</span><span className="break-all text-slate-900">{emailPreview.from}</span>
               <label htmlFor={`${titleId}-recipient`} className="font-medium text-slate-600">To</label>
               <input id={`${titleId}-recipient`} type="email" autoComplete="email" required value={recipient} onChange={(event) => setRecipient(event.target.value)} placeholder="client@example.com" className="input-base w-full" />
-              <span className="font-medium text-slate-600">Subject</span><span className="text-slate-900">{emailPreview.subject}</span>
+              <label htmlFor={`${titleId}-email-subject`} className="font-medium text-slate-600">Subject</label><input id={`${titleId}-email-subject`} value={emailSubject} maxLength={150} onChange={(event) => { setEmailSubject(event.target.value); setFeedback(null) }} className="input-base w-full" />
             </div>
+            <p className="text-xs text-slate-500">Edit the highlighted name. Brackets won't appear in the sent email.</p>
             <div className="overflow-hidden rounded-xl border border-slate-200">
-              <iframe title="Email invitation preview" sandbox="allow-same-origin" onLoad={(event) => sizeEmailPreview(event.currentTarget)} srcDoc={`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;overflow:hidden}</style></head><body>${emailPreview.html}</body></html>`} className="pointer-events-none block h-px w-full border-0 bg-white" />
+              <iframe title="Email invitation preview" sandbox="allow-same-origin" onLoad={(event) => sizeEmailPreview(event.currentTarget)} srcDoc={`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;overflow:hidden}</style></head><body>${emailPreview.html}</body></html>`} className="block h-px w-full border-0 bg-white" />
             </div>
-            <p className="text-xs text-slate-500">This invitation will be sent from your Google account.</p>
             {feedback && <p role="alert" className="text-sm text-rose-700">{feedback}</p>}
           </div>}
         </div>
+        {slackConnectPrompt && <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-white px-6 py-4">
+          <Button type="button" variant="secondary" size="sm" disabled={slackBusy} onClick={() => void cancelSlackLink()}>Cancel</Button>
+          <Button data-modal-primary type="button" variant="primary" size="sm" className="icon-first-action" aria-label="Link Slack account" icon={slackBusy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Link2 className="h-4 w-4" aria-hidden="true" />} disabled={slackBusy || !slackPending} onClick={() => void confirmSlackLink()}><span className="icon-first-label">{slackBusy ? 'Linking…' : 'Link Slack account'}</span></Button>
+        </div>}
         {emailPreview && <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-white px-6 py-4">
-          <Button type="button" variant="secondary" size="sm" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} disabled={gmailBusy} onClick={() => { setEmailPreview(null); setFeedback(null) }}>Back</Button>
-          <Button type="button" variant="primary" size="sm" icon={gmailBusy ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />} disabled={gmailBusy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.trim())} onClick={() => void sendEmail()}>{gmailBusy ? 'Continuing with Google…' : 'Send email'}</Button>
+          <Button type="button" variant="secondary" size="sm" className="icon-first-action" aria-label="Back" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} disabled={gmailBusy} onClick={() => { setEmailPreview(null); setFeedback('Gmail invitation previewed. No email was sent.') }}><span className="icon-first-label">Back</span></Button>
+          <Button data-modal-primary type="button" variant="primary" size="sm" className="icon-first-action" aria-label={gmailBusy ? 'Continuing with Google' : 'Send email'} icon={gmailBusy ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />} disabled={gmailBusy || !invitationNameValid || !subjectValid || emailPreview.entityName !== invitationName || emailPreview.subject !== emailSubject || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.trim())} onClick={() => void sendEmail()}><span className="icon-first-label">{gmailBusy ? 'Continuing with Google…' : 'Send email'}</span></Button>
+        </div>}
+        {slackPreview && <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-white px-6 py-4">
+          <Button type="button" variant="secondary" size="sm" className="icon-first-action" aria-label="Back" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} disabled={slackBusy} onClick={() => { setSlackPreview(null); setFeedback('Slack invitation previewed. No message was sent.') }}><span className="icon-first-label">Back</span></Button>
+          <Button data-modal-primary type="button" variant="primary" size="sm" className="icon-first-action" aria-label={slackBusy ? 'Sending in Slack' : 'Send in Slack'} icon={slackBusy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />} disabled={slackBusy || !invitationNameValid || slackPreview.entityName !== invitationName || (slackTarget === 'person' ? !slackRecipient : !slackChannel)} onClick={() => void sendSlack()}><span className="icon-first-label">{slackBusy ? 'Sending…' : 'Send in Slack'}</span></Button>
         </div>}
       </dialog>}
     </div>
