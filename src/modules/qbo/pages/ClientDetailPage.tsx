@@ -27,15 +27,39 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
   const [isDeleting, setIsDeleting] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null)
-  const [refreshVersion, setRefreshVersion] = useState(0)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [showDeactivateModal, setShowDeactivateModal] = useState(false)
   const [isChangingStatus, setIsChangingStatus] = useState(false)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [copiedEntityId, setCopiedEntityId] = useState(false)
+  const [gmailNotice, setGmailNotice] = useState<{ message: string; error: boolean } | null>(null)
   const statusActionRef = useRef<HTMLButtonElement>(null)
   const authorizationStartedAt = useRef<number | null>(null)
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const gmailError = params.get('gmail_error')
+    if (sessionStorage.getItem(`finops-gmail-pending-${clientId}`)) return
+    if (params.get('gmail_sent') === '1') {
+      setGmailNotice({ message: 'Invitation sent.', error: false })
+    } else if (gmailError) {
+      const messages: Record<string, string> = {
+        authorization_failed: 'Google authorization was not completed. The invitation was not sent.',
+        account_mismatch: 'The Google account does not match your FinOps account. The invitation was not sent.',
+        access_unavailable: 'Your FinOps access could not be verified. The invitation was not sent.',
+        link_expired: 'The connection link expired. Create a new link before sending.',
+        api_disabled: 'The Gmail API is unavailable for this Google project.',
+        permission_denied: 'Gmail sending permission was not granted. The invitation was not sent.',
+        message_invalid: 'Gmail rejected the invitation. The email was not sent.',
+        send_unconfirmed: 'Could not confirm the send. Check your Sent folder before trying again.',
+      }
+      setGmailNotice({ message: messages[gmailError] || 'The invitation could not be sent.', error: true })
+    } else return
+    params.delete('gmail_sent')
+    params.delete('gmail_error')
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : '' }, { replace: true, state: location.state })
+  }, [clientId, location.pathname, location.search, location.state, navigate])
 
   useEffect(() => {
     const load = async () => {
@@ -63,7 +87,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
       authorizationStartedAt.current = null
       setIsRefreshing(true)
       getClient(clientId)
-        .then((data) => { if (mounted) { setClient(data); setRefreshVersion((version) => version + 1); setRefreshMessage('Saved status reloaded.') } })
+        .then((data) => { if (mounted) { setClient(data); setRefreshMessage('Saved status reloaded.') } })
         .catch((err) => { if (mounted) setError(describeGatewayError(err, 'Unable to reload saved status.')) })
         .finally(() => { if (mounted) setIsRefreshing(false) })
     }
@@ -90,7 +114,6 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
     const credential = client?.connections?.find((entry) => entry.environment === environment)
     return { environment, credential, status: getConnectionStatus(credential) }
   })
-  const isInitialConnection = client?.connections?.length === 0
 
   const handleDelete = async () => {
     if (!clientId) return
@@ -131,7 +154,6 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
     setError(null)
     try {
       setClient(await getClient(clientId))
-      setRefreshVersion((version) => version + 1)
       setRefreshMessage('Saved status reloaded.')
     } catch (err) {
       setError(describeGatewayError(err, 'Unable to reload saved status.'))
@@ -159,6 +181,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
       </header>
 
       {error && <Alert title="Error" description={error} variant="error" />}
+      {gmailNotice && <div role={gmailNotice.error ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${gmailNotice.error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{gmailNotice.message}</div>}
       {deleteError && <Alert title="Delete failed" description={deleteError} variant="error" />}
       {statusError && <Alert title="Status change failed" description={statusError} variant="error" />}
       {statusMessage && <p role="status" className="text-sm text-emerald-700">{statusMessage}</p>}
@@ -183,31 +206,26 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
                   No QuickBooks connection has been configured for this entity.
                 </div>
               ) : connectionRows.map(({ environment, credential, status }) => (
-                <div key={environment} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
-                  <div className="flex items-center gap-3">
+                <div key={environment} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <span className="min-w-20 font-medium text-slate-900">{environment === 'prod' ? 'Production' : 'Sandbox'}</span>
-                    <span className={`inline-flex items-center gap-1.5 font-medium ${status.tone === 'success' ? 'text-emerald-700' : status.tone === 'warning' ? 'text-amber-800' : 'text-slate-600'}`}><span className={`h-2 w-2 rounded-full ${status.tone === 'success' ? 'bg-emerald-500' : status.tone === 'warning' ? 'bg-amber-500' : 'bg-slate-400'}`} aria-hidden="true" />{status.label}</span>
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${status.tone === 'success' ? 'text-emerald-700' : status.tone === 'warning' ? 'text-amber-800' : 'text-slate-600'}`}><span className={`h-2 w-2 rounded-full ${status.tone === 'success' ? 'bg-emerald-500' : status.tone === 'warning' ? 'bg-amber-500' : 'bg-slate-400'}`} aria-hidden="true" />{credential ? status.label : 'Not connected'}</span>
+                    {canManageConnection && client.source !== 'demo' && recordStatus === 'active' && connectableEnvironments.includes(environment) && <ReconnectButton
+                      key={`${clientIdentifier}-${environment}`}
+                      clientId={clientIdentifier}
+                      entityName={getClientName(client)}
+                      clientGroup={client.client_group}
+                      clientGroupDisplayName={client.client_group_display_name}
+                      environment={environment}
+                      mode={credential ? 'reconnect' : 'connect'}
+                      compact
+                      onAuthorizationStarted={() => { authorizationStartedAt.current = Date.now(); setRefreshMessage(null) }}
+                    />}
                   </div>
-                  <p className="text-xs text-slate-500">{credential ? `Last checked: ${formatCheckedAt(credential.connection_checked_at)}` : 'Not connected yet'}</p>
+                  {credential && <p className="text-xs text-slate-500">Last checked: {formatCheckedAt(credential.connection_checked_at)}</p>}
                 </div>
               ))}
             </div>
-            {canManageConnection && client.source !== 'demo' && recordStatus === 'active' && connectableEnvironments.length > 0 && (
-              <details className="mt-5 rounded-xl border border-slate-200 bg-white">
-                <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:bg-hq-teal/5 focus-visible:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">{isInitialConnection ? 'Connect QuickBooks' : 'Reconnect QuickBooks'}</summary>
-                <div className="border-t border-slate-200 px-4 py-4">
-                  <p className="mb-3 text-sm text-slate-600">{isInitialConnection ? 'Authorize this entity in QuickBooks to establish its first connection.' : 'Start a new QuickBooks authorization only if this connection needs repair.'}</p>
-                  <ReconnectButton
-                    key={`${clientIdentifier}-${refreshVersion}`}
-                    clientId={clientIdentifier}
-                    environments={connectableEnvironments}
-                    mode={isInitialConnection ? 'connect' : 'reconnect'}
-                    className="max-w-lg"
-                    onAuthorizationStarted={() => { authorizationStartedAt.current = Date.now(); setRefreshMessage(null) }}
-                  />
-                </div>
-              </details>
-            )}
           </Card>
 
           {client.source !== 'demo' && <EntityIntegrations key={clientIdentifier} clientId={clientIdentifier} />}

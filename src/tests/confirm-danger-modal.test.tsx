@@ -33,4 +33,16 @@ describe('delete confirmation', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
   })
+
+  it('accepts Enter only after the deletion confirmation is valid', () => {
+    render(<Example />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete entity' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete entity' })
+    const confirmation = within(dialog).getByRole('textbox', { name: /Type to confirm/ })
+    fireEvent.keyDown(confirmation, { key: 'Enter' })
+    expect(dialog).toBeInTheDocument()
+    fireEvent.change(confirmation, { target: { value: 'Entity A' } })
+    fireEvent.keyDown(confirmation, { key: 'Enter' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
 })

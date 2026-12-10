@@ -6,10 +6,11 @@ import { Alert } from '../../../components/Alert'
 import { Button } from '../../../components/Button'
 import { FilterDropdown } from '../../../components/FilterDropdown'
 import { InfoTooltip } from '../../../components/InfoTooltip'
+import { modalEnterAction } from '../../../components/modalEnterAction'
 import { TextField } from '../../../components/TextField'
-import { createClient, describeGatewayError } from '../api/qboGatewayClient'
-import type { QboEnvironment } from '../api/qboGatewayClient'
-import { formatClientGroup, toClientGroup, toEntityName } from '../utils'
+import { createClient, describeGatewayError, listClients } from '../api/qboGatewayClient'
+import type { QboClient, QboEnvironment } from '../api/qboGatewayClient'
+import { formatClientGroup, formatEntityName, getClientName, toClientGroup, toEntityName } from '../utils'
 import type { ClientListContext } from './ClientListPage'
 
 const NEW_CLIENT = '__new__'
@@ -34,8 +35,6 @@ export function CreateClientPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const newClientGroup = toClientGroup(newClientName)
   const savedEntityName = toEntityName(entityName)
-  const uppercaseClientName = newClientName.trim() === newClientName.trim().toLocaleUpperCase()
-    && newClientName.trim() !== newClientName.trim().toLocaleLowerCase()
 
   const validateClientName = (value: string) => {
     const group = toClientGroup(value)
@@ -44,15 +43,23 @@ export function CreateClientPage() {
     return undefined
   }
 
+  const duplicateEntity = (entities: QboClient[], value: string, clientGroup: string, selectedEnvironment: string) =>
+    entities.find((entity) => entity.client_group === clientGroup
+      && entity.metadata?.tier === selectedEnvironment
+      && toEntityName(entity.name) === toEntityName(value))
+
+  const duplicateMessage = (entity: QboClient, clientGroup: string, selectedEnvironment: string) => {
+    const clientLabel = formatClientGroup(clientGroup, savedGroups.find((group) => group.name === clientGroup)?.display_name
+      ?? entity.client_group_display_name)
+    return `Already exists as “${getClientName(entity)}” in ${clientLabel} · ${selectedEnvironment === 'prod' ? 'Production' : 'Sandbox'}.`
+  }
+
   const validateEntityName = (value: string, clientGroup: string, selectedEnvironment: string) => {
     const normalizedName = toEntityName(value)
     if (!normalizedName) return 'Enter an entity name with letters or numbers.'
     if (normalizedName.length > 255) return 'Entity name must be at most 255 characters.'
-    if (clientGroup && selectedEnvironment && existingEntities.some((entity) => entity.client_group === clientGroup
-      && entity.metadata?.tier === selectedEnvironment
-      && toEntityName(entity.name) === normalizedName)) {
-      return 'An entity with this name already exists under this client and environment.'
-    }
+    const duplicate = clientGroup && selectedEnvironment && duplicateEntity(existingEntities, value, clientGroup, selectedEnvironment)
+    if (duplicate) return duplicateMessage(duplicate, clientGroup, selectedEnvironment)
     return undefined
   }
 
@@ -113,8 +120,13 @@ export function CreateClientPage() {
     try {
       const payload = {
         entityName: savedEntityName,
+        entityDisplayName: formatEntityName(entityName),
         clientGroup,
-        ...(clientChoice === NEW_CLIENT && uppercaseClientName ? { clientGroupDisplayName: newClientName.trim().replace(/\s+/g, ' ') } : {}),
+        ...(clientChoice === NEW_CLIENT
+          ? { clientGroupDisplayName: formatEntityName(newClientName) }
+          : savedGroups.some((group) => group.name === clientGroup && group.display_name)
+            ? {}
+            : { clientGroupDisplayName: formatClientGroup(clientGroup) }),
         environment: environment as QboEnvironment,
         extraFields: { ...parsedExtra, tier: environment },
       }
@@ -124,8 +136,14 @@ export function CreateClientPage() {
       navigate(created.id ? `/qbo/clients/${created.id}` : '/qbo/clients')
     } catch (err) {
       const message = describeGatewayError(err, 'The entity could not be created.')
-      if ((err as { status?: number }).status === 409) setFieldErrors((current) => ({ ...current, entityName: message }))
-      else setError(message)
+      if ((err as { status?: number }).status === 409) {
+        const clientGroup = clientChoice === NEW_CLIENT ? newClientGroup : clientChoice
+        let entities = existingEntities
+        try { entities = await listClients() } catch { /* Keep the available list if refresh fails. */ }
+        const duplicate = duplicateEntity(entities, entityName, clientGroup, environment)
+        if (duplicate) setFieldErrors((current) => ({ ...current, entityName: duplicateMessage(duplicate, clientGroup, environment) }))
+        else setError(message)
+      } else setError(message)
     } finally {
       setIsSubmitting(false)
     }
@@ -134,6 +152,7 @@ export function CreateClientPage() {
   return (
       <dialog
         ref={dialogRef}
+        onKeyDown={modalEnterAction}
         aria-labelledby="create-entity-title"
         onCancel={(event) => { event.preventDefault(); cancel() }}
         className="fixed inset-0 m-auto max-h-[min(90vh,760px)] w-[calc(100%-2rem)] max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/55 backdrop:backdrop-blur-sm open:flex"
@@ -194,7 +213,6 @@ export function CreateClientPage() {
               aria-invalid={Boolean(fieldErrors.entityName) || undefined}
               required
             />
-            {savedEntityName && <p className="text-xs text-slate-500">Saved as <code className="font-mono font-medium text-slate-700">{savedEntityName}</code></p>}
             <FilterDropdown
               label="Environment"
               className="hover:border-hq-teal/50 hover:bg-hq-teal/5"
@@ -227,7 +245,7 @@ export function CreateClientPage() {
 
           <div data-dialog-footer className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-7">
             <Button type="button" variant="secondary" onClick={cancel} disabled={isSubmitting}>Cancel</Button>
-            <Button type="submit" disabled={isSubmitting || groupsLoading || Boolean(groupsError)}>
+            <Button data-modal-primary type="submit" disabled={isSubmitting || groupsLoading || Boolean(groupsError)}>
               {isSubmitting ? 'Creating...' : 'Create entity'}
             </Button>
           </div>

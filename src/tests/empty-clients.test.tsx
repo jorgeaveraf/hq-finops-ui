@@ -93,6 +93,7 @@ it('requires explicit confirmation to delete an empty client', async () => {
   const fetchMock = mockState()
   renderList()
   fireEvent.click(await screen.findByRole('button', { name: 'Client actions for TEST5' }))
+  expect(screen.queryByRole('menuitem', { name: 'Move entities' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete client' }))
   const dialog = await screen.findByRole('dialog', { name: 'Delete client' })
   const confirmation = await within(dialog).findByLabelText(/Type TEST5 to confirm/)
