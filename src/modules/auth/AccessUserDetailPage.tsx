@@ -1,6 +1,6 @@
 import { modalEnterAction } from '../../components/modalEnterAction'
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
-import { ArrowLeft, ArrowRight, Check, CirclePause, LogIn, RotateCcw, Send, Shield, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CirclePause, LogIn, RotateCcw, Send, Shield, Trash2, X } from 'lucide-react'
 import { permissionName, roleDescriptions } from './accessLabels'
 import { Navigate, useParams } from 'react-router-dom'
 import { apiRequest } from '../../api/finopsApi'
@@ -10,6 +10,9 @@ import { SuperadminAccessSummary } from './SuperadminAccessSummary'
 import { SuperadminAccessEditor } from './SuperadminAccessEditor'
 import { EntityCoverageChoices } from './EntityCoverageChoices'
 import { EntitySelectionToolbar } from './EntitySelectionToolbar'
+import { EntityGroupControls, EntityGroupDisclosure } from './EntityGroupDisclosure'
+import { disambiguatedEntityName as accessibleEntityName, entityClientName as clientName, entityWithClient as entityName, groupEntitiesByClient, matchesEntityOrClient as matchingEntity } from './entityClientGroups'
+import { getClientName } from '../qbo/utils'
 
 export type AccessUser = {
   id: string; email: string; display_name: string | null; role: 'Viewer' | 'Operator' | 'Admin'
@@ -56,7 +59,11 @@ const createGrants = (scope: 'all' | 'specific' | '', entityIds: string[], selec
 }
 const itemLabel = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
 const isAdministration = (operation: string) => ['access.manage', 'entities.manage', 'activity.read', 'keys.admin'].includes(operation)
-const grantScope = (grant: GrantDraft, clients: QboClient[]) => isAdministration(grant.operation) ? 'FinOps console' : `${clients.find((client) => client.id === grant.client_id)?.name || (grant.client_id ? 'Assigned entity (name unavailable)' : 'All entities')}${grant.environment ? ` · ${grant.environment === 'prod' ? 'Live QuickBooks data' : 'Test QuickBooks data'}` : ''}`
+const grantScope = (grant: GrantDraft, clients: QboClient[]) => {
+  const client = clients.find((item) => item.id === grant.client_id)
+  const scope = isAdministration(grant.operation) ? 'FinOps console' : client ? entityName(client) : grant.client_id ? 'Assigned entity (name unavailable)' : 'All entities'
+  return `${scope}${grant.environment ? ` · ${grant.environment === 'prod' ? 'Live QuickBooks data' : 'Test QuickBooks data'}` : ''}`
+}
 const samePolicy = (left: GrantDraft[], right: GrantDraft[]) => left.length === right.length && left.map(grantKey).sort().join('\n') === right.map(grantKey).sort().join('\n')
 const withoutRedundantEntityGrants = (draft: GrantDraft[]) => {
   const globalOperations = new Set(draft.filter((grant) => !isAdministration(grant.operation) && grant.client_id === null && grant.environment === null).map((grant) => grant.operation))
@@ -127,6 +134,7 @@ export function AccessUserEditor({ user, creating = false, postDemotion = false,
   const [entitySearch, setEntitySearch] = useState('')
   const [showCreateSelectedOnly, setShowCreateSelectedOnly] = useState(false)
   const [showEditSelectedOnly, setShowEditSelectedOnly] = useState(false)
+  const [collapsedEntityGroups, setCollapsedEntityGroups] = useState<Set<string>>(new Set())
   const [scopeSearch, setScopeSearch] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [createWithInvitation, setCreateWithInvitation] = useState(true)
@@ -597,17 +605,29 @@ export function AccessUserEditor({ user, creating = false, postDemotion = false,
   if (selectedScope) entityScopes.add(selectedScope)
   const assignedScopes = [...entityScopes].map((scope) => {
     const clientId = scope === 'all' ? null : scope
+    const scopedClient = clients.find((client) => client.id === scope)
     const saved = (savedPolicy?.grants ?? []).filter((grant) => !isAdministration(grant.operation) && grant.client_id === clientId)
     const draft = grants.filter((grant) => !isAdministration(grant.operation) && grant.client_id === clientId)
     return {
       scope,
-      name: scope === 'all' ? 'All entities' : clients.find((client) => client.id === scope)?.name ?? 'Assigned entity (name unavailable)',
+      name: scope === 'all' ? 'All entities' : scopedClient ? getClientName(scopedClient) : 'Assigned entity (name unavailable)',
+      client: scopedClient,
       saved,
       savedAccess: saved.length > 0 || clientId !== null && (savedPolicy?.grants ?? []).some((grant) => !isAdministration(grant.operation) && grant.client_id === null),
       draft,
       changed: !samePolicy(saved, draft),
     }
-  }).sort((a, b) => Number(b.saved.length > 0) - Number(a.saved.length > 0) || a.name.localeCompare(b.name))
+  }).sort((a, b) => Number(b.saved.length > 0) - Number(a.saved.length > 0) || a.name.localeCompare(b.name) || (a.client ? clientName(a.client) : '').localeCompare(b.client ? clientName(b.client) : ''))
+  const visibleCreateClients = clients.filter((client) => canCreateEntityAccess(client.id) && matchingEntity(client, entitySearch) && (!showCreateSelectedOnly || createEntityIds.includes(client.id)))
+  const createClientGroups = groupEntitiesByClient(visibleCreateClients.slice(0, 50))
+  const visibleEditScopes = assignedScopes.filter((item) => item.scope !== 'all' && (item.client ? matchingEntity(item.client, scopeSearch) : item.name.toLowerCase().includes(scopeSearch.trim().toLowerCase())) && (!showEditSelectedOnly || item.draft.length > 0))
+  const editClientGroups = new Map<string, { label: string; items: typeof visibleEditScopes }>()
+  for (const item of visibleEditScopes) {
+    const key = item.client?.client_group ?? 'unassigned'
+    const group = editClientGroups.get(key) ?? { label: item.client ? clientName(item.client) : 'Client unavailable', items: [] }
+    group.items.push(item)
+    editClientGroups.set(key, group)
+  }
   const globalEntityOperations = [...new Set(grants.filter((grant) => !isAdministration(grant.operation) && grant.client_id === null).map((grant) => grant.operation === 'client.read' ? 'qbo.entity.read' : grant.operation))]
   const hasAllEntities = globalEntityOperations.length > 0
   const activeSpecificScopes = assignedScopes.filter((item) => item.scope !== 'all' && item.draft.length > 0)
@@ -769,8 +789,12 @@ export function AccessUserEditor({ user, creating = false, postDemotion = false,
               <h3 className="text-sm font-semibold text-slate-950">Entities</h3>
               <label className="sr-only" htmlFor="create-entity-search">Find an entity</label><input id="create-entity-search" type="search" value={entitySearch} onChange={(event) => setEntitySearch(event.target.value)} placeholder="Search entities" className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-hq-teal focus:outline-none focus:ring-2 focus:ring-hq-teal/20" />
               <EntitySelectionToolbar allSelected={clients.some((client) => canCreateEntityAccess(client.id)) && clients.filter((client) => canCreateEntityAccess(client.id)).every((client) => createEntityIds.includes(client.id))} hasSelection={createEntityIds.length > 0} showSelectedOnly={showCreateSelectedOnly} onSelectAll={() => setCreateEntities(clients.filter((client) => canCreateEntityAccess(client.id)).map((client) => client.id))} onClear={() => { setCreateEntities([]); setShowCreateSelectedOnly(false) }} onToggleSelected={() => setShowCreateSelectedOnly((current) => !current)} />
-              <div role="group" aria-label="Select entities" className="mt-2 space-y-1">{clients.filter((client) => canCreateEntityAccess(client.id) && client.name.toLowerCase().includes(entitySearch.toLowerCase()) && (!showCreateSelectedOnly || createEntityIds.includes(client.id))).slice(0, 50).map((client) => <button key={client.id} type="button" aria-pressed={createEntityIds.includes(client.id)} onClick={() => toggleCreateEntity(client.id)} className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm ${createEntityIds.includes(client.id) ? 'border-hq-teal bg-teal-50 text-slate-950' : 'border-transparent text-slate-900 hover:bg-slate-50'}`}><span className="min-w-0 truncate font-medium">{client.name}</span><span className="flex h-5 w-5 shrink-0 items-center justify-center">{createEntityIds.includes(client.id) && <Check aria-hidden="true" className="h-4 w-4 text-hq-teal" />}</span></button>)}{!clients.some((client) => canCreateEntityAccess(client.id) && client.name.toLowerCase().includes(entitySearch.toLowerCase()) && (!showCreateSelectedOnly || createEntityIds.includes(client.id))) && <p className="px-3 py-3 text-sm text-slate-600">{showCreateSelectedOnly ? 'No selected entities match your search.' : 'No matching entities'}</p>}</div>
-              {clients.filter((client) => canCreateEntityAccess(client.id) && client.name.toLowerCase().includes(entitySearch.toLowerCase())).length > 50 && !showCreateSelectedOnly && <p className="mt-2 text-xs text-slate-500">Showing the first 50. Search to find another entity.</p>}
+              <EntityGroupControls keys={createClientGroups.map((group) => group.key)} collapsed={collapsedEntityGroups} onChange={setCollapsedEntityGroups} />
+              <div role="group" aria-label="Select entities" className="mt-2 space-y-2">{createClientGroups.map((group) => <section key={group.key} aria-label={`Client ${group.label}`} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <EntityGroupDisclosure label={group.label} open={!collapsedEntityGroups.has(group.key)} onToggle={() => setCollapsedEntityGroups((current) => { const next = new Set(current); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next })} />
+                {!collapsedEntityGroups.has(group.key) && group.entities.map((client) => <button key={client.id} type="button" aria-label={accessibleEntityName(client, clients)} aria-pressed={createEntityIds.includes(client.id)} onClick={() => toggleCreateEntity(client.id)} className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm ${createEntityIds.includes(client.id) ? 'border-hq-teal bg-teal-50 text-slate-950' : 'border-transparent text-slate-900 hover:bg-slate-50'}`}><span className="min-w-0 truncate font-medium">{getClientName(client)}</span><span className="flex h-5 w-5 shrink-0 items-center justify-center">{createEntityIds.includes(client.id) && <Check aria-hidden="true" className="h-4 w-4 text-hq-teal" />}</span></button>)}
+              </section>)}{!visibleCreateClients.length && <p className="px-3 py-3 text-sm text-slate-600">{showCreateSelectedOnly ? 'No selected entities match your search.' : 'No matching entities'}</p>}</div>
+              {clients.filter((client) => canCreateEntityAccess(client.id) && matchingEntity(client, entitySearch)).length > 50 && !showCreateSelectedOnly && <p className="mt-2 text-xs text-slate-500">Showing the first 50. Search to find another entity.</p>}
             </div>}
             {createScope && (createScope === 'all' || createEntityIds.length > 0) && <div role="group" aria-label="Entity and QuickBooks access" className="border-t border-slate-200 pt-4">
                 <h3 className="text-sm font-semibold">Permissions</h3>{createScope === 'all' && <p className="mt-1 text-xs text-slate-600">Applied to {createEntityIds.length} current {createEntityIds.length === 1 ? 'entity' : 'entities'} only.</p>}
@@ -791,15 +815,18 @@ export function AccessUserEditor({ user, creating = false, postDemotion = false,
               <h4 className="text-sm font-semibold text-slate-950">Entities</h4>
               <label className="sr-only" htmlFor="edit-entity-search">Search entities</label><input id="edit-entity-search" type="search" value={scopeSearch} onChange={(event) => setScopeSearch(event.target.value)} placeholder="Search entities" className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-hq-teal focus:outline-none focus:ring-2 focus:ring-hq-teal/20" />
               <EntitySelectionToolbar allSelected={allCurrentClients.length > 0 && allCurrentClients.every((client) => activeSpecificScopes.some((item) => item.scope === client.id))} hasSelection={activeSpecificScopes.length > 0} showSelectedOnly={showEditSelectedOnly} onSelectAll={selectAllEditEntities} onClear={clearEditEntities} onToggleSelected={() => setShowEditSelectedOnly((current) => !current)} />
-              <div className="mt-3 space-y-1" role="group" aria-label="Entity access by entity">
-                {assignedScopes.filter((item) => item.scope !== 'all' && item.name.toLowerCase().includes(scopeSearch.trim().toLowerCase()) && (!showEditSelectedOnly || item.draft.length > 0)).map((item) => <section key={item.scope} aria-label={`Access for ${item.name}`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-3 py-2.5 sm:flex-nowrap ${item.draft.length ? 'border-teal-200 bg-teal-50/60' : 'border-transparent'}`}>
-                <button type="button" aria-label={`Entity access for ${item.name}`} aria-pressed={item.draft.length > 0} disabled={busy || !item.draft.length && !canCreateEntityAccess(item.scope)} onClick={() => item.draft.length ? removeScopeAccess(item.scope) : selectEditScope(item.scope)} className="group min-w-0 flex-1 rounded-lg py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:cursor-not-allowed disabled:opacity-50"><span className="block truncate text-sm font-medium text-slate-950 group-enabled:group-hover:text-hq-teal">{item.name}</span><span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${item.draft.length ? 'bg-teal-50 text-hq-teal' : 'bg-slate-100 text-slate-600'}`}>{item.draft.length ? 'Granted' : 'Not granted'}</span></button>
+              <EntityGroupControls keys={[...editClientGroups.keys()]} collapsed={collapsedEntityGroups} onChange={setCollapsedEntityGroups} />
+              <div className="mt-3 space-y-2" role="group" aria-label="Entity access by entity">
+                {[...editClientGroups].map(([key, group]) => <section key={key} aria-label={`Client ${group.label}`} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                  <EntityGroupDisclosure label={group.label} open={!collapsedEntityGroups.has(key)} onToggle={() => setCollapsedEntityGroups((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })} />
+                  {!collapsedEntityGroups.has(key) && group.items.map((item) => <section key={item.scope} aria-label={`Access for ${item.client ? accessibleEntityName(item.client, clients) : item.name}`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-3 py-2.5 sm:flex-nowrap ${item.draft.length ? 'border-teal-200 bg-teal-50/60' : 'border-transparent'}`}>
+                <button type="button" aria-label={`Entity access for ${item.client ? accessibleEntityName(item.client, clients) : item.name}`} aria-pressed={item.draft.length > 0} disabled={busy || !item.draft.length && !canCreateEntityAccess(item.scope)} onClick={() => item.draft.length ? removeScopeAccess(item.scope) : selectEditScope(item.scope)} className="group min-w-0 flex-1 rounded-lg py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:cursor-not-allowed disabled:opacity-50"><span className="block truncate text-sm font-medium text-slate-950 group-enabled:group-hover:text-hq-teal">{item.name}</span><span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${item.draft.length ? 'bg-teal-50 text-hq-teal' : 'bg-slate-100 text-slate-600'}`}>{item.draft.length ? 'Granted' : 'Not granted'}</span></button>
                   {item.draft.length > 0 && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
                     <span aria-label={`Read access for ${item.name} included`} className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600">Read</span>
                     {operations.filter((operation) => ['qbo.entity.edit', 'qbo.entity.delete'].includes(operation.value) && (operation.roles.includes(role) || item.draft.some((grant) => grant.operation === operation.value))).map((operation) => { const active = item.draft.some((grant) => grant.operation === operation.value); return <button key={operation.value} type="button" aria-label={`${compactPermissionLabels[operation.value]} access for ${item.name}`} aria-pressed={active} disabled={busy || !operation.roles.includes(role) || !canDelegate(operation.value, item.scope)} onClick={() => toggleGrant({ operation: operation.value, client_id: item.scope, environment: null })} className={'rounded-md border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ' + (active ? 'border-hq-teal bg-teal-50 text-hq-teal' : 'border-slate-200 bg-white text-slate-600 hover:border-hq-teal')}>{compactPermissionLabels[operation.value]}</button> })}
                   </div>}
-                </section>)}
-                {!assignedScopes.some((item) => item.scope !== 'all' && item.name.toLowerCase().includes(scopeSearch.trim().toLowerCase()) && (!showEditSelectedOnly || item.draft.length > 0)) && <p className="px-3 py-3 text-sm text-slate-600">{showEditSelectedOnly ? 'No selected entities match your search.' : 'No matching entities.'}</p>}
+                </section>)}</section>)}
+                {!visibleEditScopes.length && <p className="px-3 py-3 text-sm text-slate-600">{showEditSelectedOnly ? 'No selected entities match your search.' : 'No matching entities.'}</p>}
               </div>
             </section> : <section aria-label="All entity access" className="border-t border-slate-200 pt-4">
               <div className="flex flex-wrap items-center gap-3"><h4 className="text-sm font-semibold text-slate-950">{allCurrentClients.length} current entities</h4><span className="text-xs text-slate-600">No automatic access to future entities</span></div>
@@ -825,7 +852,7 @@ export function AccessUserEditor({ user, creating = false, postDemotion = false,
         {creating ? <div data-dialog-footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:px-6">
           <div className="flex min-w-0 flex-wrap items-center gap-3">{editSection === 'scope' && <span aria-live="polite" className="text-xs text-slate-600">{createSuperAdmin ? 'Universal access' : `${createEntityIds.length} current ${createEntityIds.length === 1 ? 'entity' : 'entities'} selected`}</span>}</div>
           {editSection === 'role' ? <div className="flex items-center gap-2">{!showCreationChoice && canPromoteSuperAdmin && <button type="button" aria-label="Back to account type" onClick={() => setCreateTypeStep(true)} className="icon-first-action rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-700"><ArrowLeft aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Back</span></button>}<button type="button" data-modal-primary aria-label={showCreationChoice ? 'Continue to person' : createSuperAdmin ? 'Continue to review' : 'Continue to access'} disabled={busy || (showCreationChoice ? creationChoice === 'choice' : !validDraftEmail)} onClick={() => { if (showCreationChoice) setCreateTypeStep(false); else void continueToAccess() }} className="icon-first-action rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><ArrowRight aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">{showCreationChoice ? 'Continue to person' : createSuperAdmin ? 'Continue to review' : 'Continue to access'}</span></button></div>
-            : <div className="flex items-center gap-2"><button type="button" aria-label="Back" onClick={() => { setError(null); setEditSection('role') }} className="icon-first-action rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><ArrowLeft aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Back</span></button><button type="button" data-modal-primary aria-label="Review person" disabled={busy || (!createSuperAdmin && grants.length === 0)} onClick={() => void requestPreview()} className="icon-first-action rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><Check aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Review person</span></button></div>}
+            : <div className="flex items-center gap-2"><button type="button" aria-label="Back" onClick={() => { setError(null); setEditSection('role') }} className="icon-first-action rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal"><ArrowLeft aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Back</span></button><button type="button" data-modal-primary aria-label="Review person" disabled={busy || (!createSuperAdmin && grants.length === 0)} onClick={() => void requestPreview()} className="icon-first-action rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><ArrowRight aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Review person</span></button></div>}
         </div> : !isSuperAdmin && <div data-dialog-footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-3">
             {editSection === 'role' && <button type="button" aria-label="Delete user" disabled={busy} onClick={() => { setError(null); setConfirmDelete(true) }} className="icon-first-action rounded-lg px-2 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50"><Trash2 aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Delete user</span></button>}
@@ -867,12 +894,18 @@ function PolicyReviewSummary({ creating, createSuperAdmin, postDemotion, name, e
   grants: GrantDraft[]; savedGrants: GrantDraft[]; clients: QboClient[]; preview: Preview
   error: string | null; headingRef: RefObject<HTMLHeadingElement | null>
 }) {
+  const [collapsedClients, setCollapsedClients] = useState<Set<string>>(() => new Set())
   const groups = new Map<string, { label: string; added: boolean }[]>()
-  const scopedLabel = (grant: GrantDraft) => isAdministration(grant.operation)
-    ? 'FinOps console'
-    : clients.find((client) => client.id === grant.client_id)?.name || (grant.client_id ? 'Assigned entity' : 'All entities')
+  const scopedKey = (grant: GrantDraft) => isAdministration(grant.operation) ? 'FinOps console' : grant.client_id ?? 'All entities'
+  const scopedLabel = (scope: string) => {
+    if (scope === 'FinOps console' || scope === 'All entities' || scope === 'Scope change') return scope
+    const client = clients.find((item) => item.id === scope)
+    if (!client) return 'Assigned entity (name unavailable)'
+    return clients.some((item) => item.id !== client.id && getClientName(item) === getClientName(client) && item.client_group === client.client_group)
+      ? `${getClientName(client)} · ${client.id.slice(0, 8)}` : getClientName(client)
+  }
   const addChange = (grant: GrantDraft, added: boolean) => {
-    const scope = scopedLabel(grant)
+    const scope = scopedKey(grant)
     const entries = groups.get(scope) ?? []
     const operation = operations.find((item) => item.value === grant.operation)
     entries.push({ label: `${compactPermissionLabels[grant.operation] || permissionName(grant.operation)}${grant.environment ? ` · ${grant.environment === 'prod' ? 'Production' : 'Sandbox'}` : ''}${!added && operation && !operation.roles.includes(role) ? ' · Role limit' : ''}`, added })
@@ -908,13 +941,24 @@ function PolicyReviewSummary({ creating, createSuperAdmin, postDemotion, name, e
     const currentKeys = new Set(grants.map(grantKey))
     const label = (grant: GrantDraft) => `${compactPermissionLabels[grant.operation] || permissionName(grant.operation)}${grant.environment ? ` · ${grant.environment === 'prod' ? 'Production' : 'Sandbox'}` : ''}`
     return [
-      ...grants.filter((grant) => scopedLabel(grant) === scope).map((grant) => ({ key: grantKey(grant), label: label(grant), state: savedKeys.has(grantKey(grant)) ? 'retained' as const : 'added' as const })),
-      ...savedGrants.filter((grant) => scopedLabel(grant) === scope && !currentKeys.has(grantKey(grant))).map((grant) => {
+      ...grants.filter((grant) => scopedKey(grant) === scope).map((grant) => ({ key: grantKey(grant), label: label(grant), state: savedKeys.has(grantKey(grant)) ? 'retained' as const : 'added' as const })),
+      ...savedGrants.filter((grant) => scopedKey(grant) === scope && !currentKeys.has(grantKey(grant))).map((grant) => {
         const operation = operations.find((item) => item.value === grant.operation)
         return { key: grantKey(grant), label: `${label(grant)}${operation && !operation.roles.includes(role) ? ' · Role limit' : ''}`, state: 'removed' as const }
       }),
     ]
   }
+  const reviewGroups = new Map<string, { label: string | null; rows: [string, { label: string; added: boolean }[]][] }>()
+  for (const [scope, entries] of groups) {
+    const client = clients.find((item) => item.id === scope)
+    const key = client ? `client:${client.client_group ?? 'unassigned'}` : `other:${scope}`
+    const reviewGroup = reviewGroups.get(key) ?? { label: client ? clientName(client) : null, rows: [] }
+    reviewGroup.rows.push([scope, entries])
+    reviewGroups.set(key, reviewGroup)
+  }
+  const sortedReviewGroups = [...reviewGroups].sort(([a, left], [b, right]) =>
+    Number(b === 'other:FinOps console') - Number(a === 'other:FinOps console') || (left.label ?? '').localeCompare(right.label ?? ''))
+  const clientGroupKeys = sortedReviewGroups.filter(([, group]) => group.label).map(([key]) => key)
   return <div role="region" aria-label="Policy impact preview" className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
     <div><h2 id="edit-access-title" ref={headingRef} tabIndex={-1} className="pr-12 text-xl font-semibold">{creating ? 'Review new person' : 'Review access changes'}</h2><p className="mt-1 break-all text-sm text-slate-600">{name && <><span className="font-semibold text-slate-900">{name}</span> · </>}{email}</p></div>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
@@ -924,8 +968,11 @@ function PolicyReviewSummary({ creating, createSuperAdmin, postDemotion, name, e
     </div>}
     {creating && role === 'Admin' && !postDemotion && <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">{createSuperAdmin ? 'Full control of all current and future entities and their QBO resources.' : 'Admin can manage sensitive access only through the permissions shown below.'}</p>}
     {postDemotion && <p className="text-sm text-slate-700">{entityGrants.length ? entityGrants.some((grant) => grant.client_id === null) ? 'All entities selected.' : `${selectedEntityCount} ${selectedEntityCount === 1 ? 'entity' : 'entities'} selected.` : 'No entity access selected.'} {selectedAdminCount ? `${selectedAdminCount} admin ${selectedAdminCount === 1 ? 'permission' : 'permissions'} selected.` : 'No admin permissions selected.'}</p>}
-    <section aria-label="Permission changes"><h3 className="text-sm font-semibold text-slate-900">{creating ? 'Access to grant' : 'Permission changes'}</h3>
-      {groups.size ? <div className="mt-2 overflow-hidden rounded-xl border border-slate-200">{[...groups].sort(([a], [b]) => Number(b === 'FinOps console') - Number(a === 'FinOps console')).map(([scope, entries]) => <div key={scope} className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 last:border-b-0"><span className="min-w-32 flex-1 text-sm font-semibold text-slate-900">{scope}</span><div className="flex flex-wrap gap-1.5">{permissionChips(scope, entries).map((chip) => <span key={chip.key} aria-label={`${chip.label} ${chip.state}`} className={`rounded-md border px-2 py-1 text-xs font-medium ${chip.state === 'added' ? 'border-teal-200 bg-teal-50 text-hq-teal' : chip.state === 'removed' ? 'border-rose-200 bg-rose-50 text-rose-700 line-through' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>{chip.state === 'added' ? '+ ' : chip.state === 'removed' ? '− ' : ''}{chip.label}</span>)}</div></div>)}</div> : <p className="mt-2 text-sm text-slate-500">{createSuperAdmin ? 'All access' : postDemotion ? 'No additional permissions will be assigned.' : 'No permission changes'}</p>}
+    <section aria-label="Permission changes"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">{creating ? 'Access to grant' : 'Permission changes'}</h3>{clientGroupKeys.length > 0 && <div className="flex items-center gap-3 text-xs font-medium"><button type="button" onClick={() => setCollapsedClients(new Set())} disabled={!clientGroupKeys.some((key) => collapsedClients.has(key))} className="text-hq-teal hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline">Expand all</button><button type="button" onClick={() => setCollapsedClients(new Set(clientGroupKeys))} disabled={clientGroupKeys.every((key) => collapsedClients.has(key))} className="text-hq-teal hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline">Collapse all</button></div>}</div>
+      {groups.size ? <div className="mt-2 overflow-hidden rounded-xl border border-slate-200">{sortedReviewGroups.map(([key, reviewGroup]) => <section key={key} aria-label={reviewGroup.label ? `Client ${reviewGroup.label}` : undefined}>
+        {reviewGroup.label && <h4 className="border-b border-slate-200 bg-slate-50"><button type="button" aria-expanded={!collapsedClients.has(key)} aria-label={`${reviewGroup.label}, ${reviewGroup.rows.length} ${reviewGroup.rows.length === 1 ? 'entity' : 'entities'}, ${collapsedClients.has(key) ? 'expand' : 'collapse'} permissions`} onClick={() => setCollapsedClients((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })} className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 hover:bg-slate-100"><span>{reviewGroup.label}</span><span className="ml-auto font-medium normal-case tracking-normal text-slate-500">{reviewGroup.rows.length} {reviewGroup.rows.length === 1 ? 'entity' : 'entities'}</span><ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 transition-transform ${collapsedClients.has(key) ? '-rotate-90' : ''}`} /></button></h4>}
+        {!collapsedClients.has(key) && reviewGroup.rows.map(([scope, entries]) => <div key={scope} className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 last:border-b-0"><span className="min-w-32 flex-1 text-sm font-semibold text-slate-900">{scopedLabel(scope)}</span><div className="flex flex-wrap gap-1.5">{permissionChips(scope, entries).map((chip) => <span key={chip.key} aria-label={`${chip.label} ${chip.state}`} className={`rounded-md border px-2 py-1 text-xs font-medium ${chip.state === 'added' ? 'border-teal-200 bg-teal-50 text-hq-teal' : chip.state === 'removed' ? 'border-rose-200 bg-rose-50 text-rose-700 line-through' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>{chip.state === 'added' ? '+ ' : chip.state === 'removed' ? '− ' : ''}{chip.label}</span>)}</div></div>)}
+      </section>)}</div> : <p className="mt-2 text-sm text-slate-500">{createSuperAdmin ? 'All access' : postDemotion ? 'No additional permissions will be assigned.' : 'No permission changes'}</p>}
     </section>
     {!creating && (suspended.length > 0 || affected.length > 0 || reactivating) && <section className={`rounded-xl border px-4 py-3 ${suspended.length || reactivating ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`} aria-label="API key impact"><div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">API keys</h3><span className={`text-sm font-medium ${suspended.length || reactivating ? 'text-amber-900' : 'text-slate-600'}`}>{suspended.length ? `${suspended.length} will stop working` : reactivating ? 'Suspended keys stay suspended' : `${affected.length} ${affected.length === 1 ? 'key changes access' : 'keys change access'}`}</span></div>{reactivating && <p className="mt-2 text-xs text-amber-950">Allowing sign-in again does not reactivate suspended API keys. The user must create new keys to restore integrations.</p>}{suspended.length > 0 && <ImpactedKeyList items={suspended} warning />}{!suspended.length && affected.length > 0 && <ImpactedKeyList items={affected} warning={false} />}</section>}
     {Boolean(preview.changes?.length) && <details className="text-xs text-slate-600"><summary className="cursor-pointer">Technical details</summary><ul className="mt-2 list-inside list-disc space-y-1">{preview.changes?.map((value, index) => <li key={`${index}-${itemLabel(value)}`}>{itemLabel(value)}</li>)}</ul></details>}

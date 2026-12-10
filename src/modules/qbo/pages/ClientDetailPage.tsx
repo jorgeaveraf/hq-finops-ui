@@ -40,6 +40,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const gmailError = params.get('gmail_error')
+    if (sessionStorage.getItem(`finops-gmail-pending-${clientId}`)) return
     if (params.get('gmail_sent') === '1') {
       setGmailNotice({ message: 'Invitation sent.', error: false })
     } else if (gmailError) {
@@ -58,7 +59,7 @@ export function ClientDetailPage({ readOnly = false, canUpdate = true, canDelete
     params.delete('gmail_sent')
     params.delete('gmail_error')
     navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : '' }, { replace: true, state: location.state })
-  }, [location.pathname, location.search, location.state, navigate])
+  }, [clientId, location.pathname, location.search, location.state, navigate])
 
   useEffect(() => {
     const load = async () => {

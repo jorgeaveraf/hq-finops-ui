@@ -5,18 +5,30 @@ import { FilterDropdown } from '../../../components/FilterDropdown'
 import { modalEnterAction } from '../../../components/modalEnterAction'
 import { deleteClientGroup, describeGatewayError, getClientGroupImpact, moveClientGroup } from '../api/qboGatewayClient'
 import type { ClientGroupImpact } from '../api/qboGatewayClient'
+import { formatEntityName } from '../utils'
 
 type Props = {
   group: string
   label: string
   entityCount: number
+  canDelete: boolean
   destinations: { key: string; label: string }[]
   onComplete: (message: string, keepDialogOpen?: boolean) => Promise<void>
 }
 
 type Action = 'move' | 'delete'
 
-export function ClientGroupManager({ group, label, entityCount, destinations, onComplete }: Props) {
+const groupError = (cause: unknown, action: Action, destinationLabel?: string) => {
+  const status = cause instanceof Error && 'status' in cause ? cause.status : null
+  if (status === 403) return action === 'move'
+    ? 'To move an entity, you need Admin access, Manage entities, Read access to the selected entity, and access to an entity in the destination client.'
+    : 'To delete this client, you need Admin access, Manage entities, and Read access to every entity in this client.'
+  if (status === 409 && action === 'move' && cause instanceof Error && /same name and environment/i.test(cause.message))
+    return `An entity with the same name already exists in ${destinationLabel || 'the destination client'} for that environment. Choose another client or rename the entity.`
+  return describeGatewayError(cause, 'Unable to complete this change.')
+}
+
+export function ClientGroupManager({ group, label, entityCount, canDelete, destinations, onComplete }: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 })
   const [open, setOpen] = useState(false)
@@ -76,13 +88,13 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
     if (confirmAbandon) titleRef.current?.focus()
   }, [confirmAbandon])
 
-  const loadImpact = async () => {
+  const loadImpact = async (forAction: Action = action ?? 'delete') => {
     setError(null)
     setImpact(null)
     try {
       setImpact(await getClientGroupImpact(group))
     } catch (cause) {
-      setError(describeGatewayError(cause, 'Unable to load this client.'))
+      setError(groupError(cause, forAction))
     }
   }
 
@@ -97,7 +109,7 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
     setConfirmAbandon(false)
     setHasMoved(false)
     setOpen(true)
-    void loadImpact()
+    void loadImpact(next)
   }
 
   const switchToMove = () => {
@@ -154,7 +166,7 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
           setDestination('')
           setConfirmation('')
           setNotice(message)
-          await loadImpact()
+          await loadImpact('delete')
         } else {
           setOpen(false)
         }
@@ -164,7 +176,7 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
         setOpen(false)
       }
     } catch (cause) {
-      const message = describeGatewayError(cause, 'Unable to complete this change.')
+      const message = groupError(cause, action, destinations.find((item) => item.key === destination)?.label)
       await loadImpact()
       setError(message)
       setSelectedIds([])
@@ -186,8 +198,8 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
     <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto overscroll-contain border-y border-slate-200">
       {impact.entities.map((entity) => {
         const selected = selectedIds.includes(entity.id)
-        return <li key={entity.id}><button type="button" aria-label={`Select ${entity.name}`} aria-pressed={selected} onClick={() => toggleEntity(entity.id)} className={`flex min-h-10 w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal ${selected ? 'bg-hq-teal/5 text-hq-teal' : 'text-slate-800 hover:bg-slate-50'}`}>
-          <span className="min-w-0 flex-1 truncate font-medium">{entity.name}</span>
+        return <li key={entity.id}><button type="button" aria-label={`Select ${entity.display_name || formatEntityName(entity.name)}`} aria-pressed={selected} onClick={() => toggleEntity(entity.id)} className={`flex min-h-10 w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal ${selected ? 'bg-hq-teal/5 text-hq-teal' : 'text-slate-800 hover:bg-slate-50'}`}>
+          <span className="min-w-0 flex-1 truncate font-medium">{entity.display_name || formatEntityName(entity.name)}</span>
           {entity.connection_state === 'connected' && <span className={`shrink-0 text-xs ${selected ? 'text-hq-teal' : 'text-slate-500'}`}>Connected</span>}
           <span className="flex h-4 w-4 shrink-0 items-center justify-center">{selected && <Check aria-hidden="true" className="h-4 w-4 text-hq-teal" />}</span>
         </button></li>
@@ -206,8 +218,8 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
       const index = items.indexOf(document.activeElement as HTMLButtonElement)
       items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
     }} style={{ top: menuPosition.top, left: menuPosition.left }} className="fixed z-50 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-      {entityCount > 0 && <button type="button" role="menuitem" onClick={() => show('move')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><ArrowRight aria-hidden="true" className="h-4 w-4 text-hq-teal" />Move entities</button>}
-      <button type="button" role="menuitem" onClick={() => show('delete')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-600"><Trash2 aria-hidden="true" className="h-4 w-4 text-rose-600" />Delete client</button>
+      {entityCount > 0 && destinations.length > 0 && <button type="button" role="menuitem" onClick={() => show('move')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><ArrowRight aria-hidden="true" className="h-4 w-4 text-hq-teal" />Move entities</button>}
+      {canDelete && <button type="button" role="menuitem" onClick={() => show('delete')} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"><Trash2 aria-hidden="true" className="h-4 w-4 text-rose-600" />Delete client</button>}
     </div>, document.body)}
     {open && <dialog ref={dialogRef} aria-modal="true" aria-labelledby={titleId} onKeyDown={modalEnterAction} onCancel={(event) => { event.preventDefault(); if (confirmAbandon) setConfirmAbandon(false); else requestClose() }} onClick={(event) => { if (event.target === event.currentTarget) requestClose() }} className="fixed left-1/2 top-1/2 m-0 max-h-[90vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-sm">
       {confirmAbandon ? <div className="p-6">
@@ -244,7 +256,7 @@ export function ClientGroupManager({ group, label, entityCount, destinations, on
         <p className="min-w-0 text-xs leading-5 text-slate-600">{action === 'delete' ? 'This cannot be undone.' : allSelected ? 'This client will remain empty. Connections and access move with the entities.' : 'Connections and access move with selected entities.'}</p>
         <div className="flex shrink-0 items-center gap-2">
           {action === 'move' && returnToDelete && <button type="button" aria-label="Back to delete client" disabled={busy} onClick={backToDelete} className="icon-first-action rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><ArrowLeft aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Back to delete client</span></button>}
-          <button ref={submitRef} data-modal-primary type="button" aria-label={action === 'delete' ? 'Delete client and all entities' : `Move ${selectedIds.length} ${selectedIds.length === 1 ? 'entity' : 'entities'}`} onClick={() => void submit()} disabled={!canSubmit || busy} className={`icon-first-action shrink-0 rounded-lg px-3 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${action === 'delete' ? 'bg-rose-600 hover:bg-rose-700 focus-visible:outline-rose-600' : 'bg-hq-teal hover:bg-hq-teal/90 focus-visible:outline-hq-teal'}`}>{action === 'delete' ? <Trash2 aria-hidden="true" className="h-4 w-4" /> : <ArrowRight aria-hidden="true" className="h-4 w-4" />}<span className="icon-first-label">{busy ? action === 'delete' ? 'Deleting…' : 'Moving…' : action === 'delete' ? 'Delete client' : `Move ${selectedIds.length} ${selectedIds.length === 1 ? 'entity' : 'entities'}`}</span></button>
+          <button ref={submitRef} data-modal-primary type="button" aria-label={action === 'delete' ? 'Delete client and all entities' : `Move ${selectedIds.length} ${selectedIds.length === 1 ? 'entity' : 'entities'}`} onClick={() => void submit()} disabled={!canSubmit || busy} className={`icon-first-action shrink-0 rounded-lg px-3 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${action === 'delete' ? 'bg-rose-600 hover:bg-rose-700 focus-visible:outline-rose-600' : 'bg-hq-teal hover:bg-hq-teal/90 focus-visible:outline-hq-teal'}`}>{action === 'delete' ? <Trash2 aria-hidden="true" className="h-4 w-4" /> : <Check aria-hidden="true" className="h-4 w-4" />}<span className="icon-first-label">{busy ? action === 'delete' ? 'Deleting…' : 'Moving…' : action === 'delete' ? 'Delete client' : `Move ${selectedIds.length} ${selectedIds.length === 1 ? 'entity' : 'entities'}`}</span></button>
         </div>
       </div>
       </>}

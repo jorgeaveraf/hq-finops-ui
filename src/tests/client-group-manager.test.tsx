@@ -6,13 +6,73 @@ import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
 
 afterEach(() => vi.restoreAllMocks())
 
+const accessibleGroups = [
+  { name: 'sample_group', display_name: 'Sample Group', entity_count: 2 },
+  { name: 'target_group', display_name: 'Target Group', entity_count: 1 },
+]
+
+it('hides move and delete when the client contains entities outside the accessible scope', async () => {
+  const entity = { id: 'client-1', name: 'north', client_group: 'sample_group', client_group_display_name: 'Sample Group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = String(input)
+    if (path.endsWith('/clients/groups')) return Response.json([])
+    return Response.json([entity])
+  })
+  render(<MemoryRouter><ClientListPage /></MemoryRouter>)
+  expect(await screen.findByRole('button', { name: 'Sample Group, 1 entity' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Client actions for Sample Group' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Create entity' })).toBeInTheDocument()
+})
+
+it('offers move for a visible entity in a partially accessible client while hiding delete', async () => {
+  const source = { id: 'client-1', name: 'north', client_group: 'sample_group', client_group_display_name: 'Sample Group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
+  const destination = { ...source, id: 'client-2', name: 'south', client_group: 'target_group', client_group_display_name: 'Target Group' }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).endsWith('/clients/groups')
+    ? Response.json([]) : Response.json([source, destination]))
+  render(<MemoryRouter><ClientListPage /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Client actions for Sample Group' }))
+  expect(screen.getByRole('menuitem', { name: 'Move entities' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Delete client' })).not.toBeInTheDocument()
+})
+
+it('hides move without an accessible destination but keeps delete for a fully accessible client', async () => {
+  const entity = { id: 'client-1', name: 'north', client_group: 'sample_group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).endsWith('/clients/groups')
+    ? Response.json([accessibleGroups[0]]) : Response.json([entity]))
+  render(<MemoryRouter><ClientListPage /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Client actions for Sample Group' }))
+  expect(screen.queryByRole('menuitem', { name: 'Move entities' })).not.toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: 'Delete client' })).toBeInTheDocument()
+})
+
+it('explains a destination entity name conflict after a move is authorized', async () => {
+  const first = { id: 'client-1', name: 'north', client_group: 'sample_group', client_group_display_name: 'Sample Group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
+  const target = { ...first, id: 'client-2', client_group: 'target_group', client_group_display_name: 'Target Group' }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path.endsWith('/clients/groups')) return Response.json(accessibleGroups)
+    if (path.includes('/groups/sample_group/impact')) return Response.json({ group: 'sample_group', display_name: 'Sample Group', entities: [{ id: first.id, name: first.name }] })
+    if (path.includes('/groups/sample_group/move') && init?.method === 'POST') return Response.json({ message: 'Destination group already contains an entity with the same name and environment' }, { status: 409 })
+    return Response.json([first, target])
+  })
+  render(<MemoryRouter><ClientListPage /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Client actions for Sample Group' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move entities' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Move entities' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Select North' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Destination client Choose a client' }))
+  fireEvent.click(within(dialog).getByRole('option', { name: 'Target Group' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 entity' }))
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('same name already exists in Target Group')
+})
+
 it('opens a focused delete dialog and offers a direct path to moving entities', async () => {
   const first = { id: '477751f2-1142-4283-a3c0-387f8aa45fbd', name: 'north', client_group: 'sample_group', client_group_display_name: 'Sample Group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
   const second = { ...first, id: '00000000-0000-4000-8000-000000000002', name: 'south' }
   const target = { ...first, id: '00000000-0000-4000-8000-000000000003', name: 'west', client_group: 'target_group', client_group_display_name: 'Target Group' }
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const path = String(input)
-    if (path.endsWith('/clients/groups')) return Response.json([])
+    if (path.endsWith('/clients/groups')) return Response.json(accessibleGroups)
     if (path.includes('/groups/sample_group/impact')) return Response.json({ group: 'sample_group', display_name: 'Sample Group', entities: [{ id: first.id, name: 'north' }, { id: second.id, name: 'south' }] })
     return Response.json([first, second, target])
   })
@@ -42,12 +102,12 @@ it('opens a focused delete dialog and offers a direct path to moving entities', 
   expect(within(dialog).getByRole('button', { name: 'Back to delete client' })).toBeInTheDocument()
   expect(within(dialog).getByRole('button', { name: 'Select all' })).toBeInTheDocument()
   expect(within(dialog).queryByRole('button', { name: 'Delete client and all entities' })).not.toBeInTheDocument()
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Select north' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Select North' }))
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
   expect(within(dialog).getByRole('heading', { name: 'Abandon this process?' })).toBeInTheDocument()
   expect(within(dialog).getByText(/No entities will be moved/)).toBeInTheDocument()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Keep working' }))
-  expect(within(dialog).getByRole('button', { name: 'Select north' })).toHaveAttribute('aria-pressed', 'true')
+  expect(within(dialog).getByRole('button', { name: 'Select North' })).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Back to delete client' }))
   expect(within(dialog).getByRole('heading', { name: 'Delete client' })).toBeInTheDocument()
   expect(within(dialog).getByLabelText(/Type Sample Group to confirm/)).toHaveValue('')
@@ -57,7 +117,7 @@ it('opens a focused delete dialog and offers a direct path to moving entities', 
   fireEvent.click(screen.getByRole('button', { name: 'Client actions for Sample Group' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Move entities' }))
   const reopened = await screen.findByRole('dialog', { name: 'Move entities' })
-  fireEvent.click(within(reopened).getByRole('button', { name: 'Select south' }))
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Select South' }))
   fireEvent.click(reopened)
   expect(within(reopened).getByRole('heading', { name: 'Abandon this process?' })).toBeInTheDocument()
   fireEvent.click(within(reopened).getByRole('button', { name: 'Abandon process' }))
@@ -69,7 +129,7 @@ it('deletes the client with its complete entity snapshot', async () => {
   const second = { ...first, id: '00000000-0000-4000-8000-000000000002', name: 'south' }
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const path = String(input)
-    if (path.endsWith('/clients/groups')) return Response.json([])
+    if (path.endsWith('/clients/groups')) return Response.json(accessibleGroups)
     if (path.includes('/groups/sample_group/impact')) return Response.json({ group: 'sample_group', display_name: 'Sample Group', entities: [{ id: first.id, name: 'north' }, { id: second.id, name: 'south' }] })
     if (path.includes('/groups/sample_group') && init?.method === 'DELETE') return Response.json({ status: 'deleted' })
     return Response.json([first, second])
@@ -94,7 +154,7 @@ it('moves one selected entity and leaves the client when other entities remain',
   const target = { ...first, id: '00000000-0000-4000-8000-000000000003', name: 'west', client_group: 'target_group' }
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const path = String(input)
-    if (path.endsWith('/clients/groups')) return Response.json([])
+    if (path.endsWith('/clients/groups')) return Response.json(accessibleGroups)
     if (path.includes('/groups/sample_group/impact')) return Response.json({ group: 'sample_group', display_name: null, entities: [{ id: first.id, name: 'north' }, { id: second.id, name: 'south' }] })
     if (path.includes('/groups/sample_group/move')) return Response.json({ status: 'moved' })
     return Response.json([first, second, target])
@@ -104,10 +164,11 @@ it('moves one selected entity and leaves the client when other entities remain',
   fireEvent.click(screen.getByRole('menuitem', { name: 'Move entities' }))
   const dialog = await screen.findByRole('dialog', { name: 'Move entities' })
   expect(within(dialog).queryByRole('button', { name: 'Delete client and all entities' })).not.toBeInTheDocument()
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Select north' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Select North' }))
   fireEvent.click(within(dialog).getByRole('button', { name: 'Destination client Choose a client' }))
   fireEvent.click(within(dialog).getByRole('option', { name: 'Target Group' }))
   expect(within(dialog).getByRole('button', { name: 'Move 1 entity' })).toHaveClass('icon-first-action')
+  expect(within(dialog).getByRole('button', { name: 'Move 1 entity' }).querySelector('.lucide-check')).toBeInTheDocument()
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Move 1 entity' })).toHaveFocus())
   await userEvent.keyboard('{Enter}')
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/groups/sample_group/move'), expect.objectContaining({ method: 'POST' })))
@@ -141,7 +202,7 @@ it('returns to deletion with a fresh entity snapshot after an intermediate move'
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete client' }))
   const dialog = await screen.findByRole('dialog', { name: 'Delete client' })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Move some or all entities instead' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Select north' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Select North' }))
   fireEvent.click(within(dialog).getByRole('button', { name: 'Destination client Choose a client' }))
   fireEvent.click(within(dialog).getByRole('option', { name: 'Target Group' }))
   fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 entity' }))

@@ -47,6 +47,8 @@ body {
 .access-view button { min-height: 36px; }
 .access-view button.invitation-email-switch { min-height: 24px; }
 .access-view .key-modal-title:focus-visible { outline: none; }
+.connection-dialog-title:focus-visible,
+.access-view .connection-dialog-title:focus-visible { outline: none; }
 .access-view button:disabled { cursor: not-allowed; }
 .access-view :is(input, select):disabled { background: #f8fafc; color: #64748b; }
 .superadmin-surface { border-left: 4px solid #0f6d6d; }

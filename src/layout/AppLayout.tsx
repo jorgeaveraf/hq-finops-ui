@@ -103,7 +103,7 @@ function AccountMenu({ compact = false, mobile = false }: { compact?: boolean; m
           <div className="border-b border-slate-100 py-1">
             <NavLink end to="/access" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-100"><UserRound size={16} aria-hidden="true" />My account</NavLink>
           </div>
-          <button type="button" onClick={() => { setOpen(false); setSignOutError(null); setConfirmOpen(true) }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal">
+          <button type="button" onClick={() => { setOpen(false); setSignOutError(null); setConfirmOpen(true) }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-600">
             <LogOut className="h-4 w-4" aria-hidden="true" />Sign out
           </button>
         </div>

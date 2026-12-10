@@ -13,7 +13,7 @@ vi.mock('../modules/qbo/api/qboGatewayClient', async (importOriginal) => ({
 }))
 
 const id = '477751f2-1142-4283-a3c0-387f8aa45fbd'
-const summary = { id, name: 'Sample client A', client_group: 'sample_group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
+const summary = { id, name: 'Sample Client A', client_group: 'sample_group', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }
 const detail = {
   ...summary,
   created_at: '2025-11-06T03:49:05.703363Z',
@@ -22,24 +22,24 @@ const detail = {
 const disconnected = {
   ...summary,
   id: '00000000-0000-4000-8000-000000000001',
-  name: 'Sample client B',
+  name: 'Sample Client B',
 }
 const unchecked = {
   ...summary,
   id: '00000000-0000-4000-8000-000000000002',
-  name: 'Sample client C',
+  name: 'Sample Client C',
   client_group: 'another_group',
 }
 const unavailable = {
   ...summary,
   id: '00000000-0000-4000-8000-000000000003',
-  name: 'Sample client D',
+  name: 'Sample Client D',
   client_group: null,
 }
 const noCredential = {
   ...summary,
   id: '00000000-0000-4000-8000-000000000004',
-  name: 'Sample client E',
+  name: 'Sample Client E',
   environments: [],
 }
 
@@ -103,11 +103,18 @@ describe('FinOps client connection display', () => {
 
   it('previews a Slack invitation, selects a person, and sends only after confirmation', async () => {
     const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
-    const message = `*Connect QuickBooks to HeadQuarters*\n<${shareUrl}|Connect QuickBooks>`
+    const message = `*Connect QuickBooks for Sample Entity*\n\nSign in to QuickBooks using the link below.\n\n<${shareUrl}|Connect QuickBooks>\n\n_This link expires in 24 hours._`
+    const blocks = [
+      { type: 'header', text: { type: 'plain_text', text: 'Connect QuickBooks for Sample Entity' } },
+      { type: 'section', text: { type: 'plain_text', text: 'Sign in and select the company whose accounting data you want to connect to HeadQuarters.' } },
+      { type: 'divider' },
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Connect QuickBooks' }, style: 'primary', url: shareUrl, action_id: 'open_qbo_connection' }] },
+      { type: 'context', elements: [{ type: 'plain_text', text: 'Link expires 24 hours after it was created.' }] },
+    ]
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = String(input)
       const result = path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Test User', email: 'user@example.test' } }
-        : path.includes('/slack/preview') ? { text: message, nonce: 'nonce-1' }
+        : path.includes('/slack/preview') ? { text: message, blocks, nonce: 'nonce-1' }
           : path.includes('/slack/people') ? { people: [{ id: 'U87654321', name: 'Recipient', email: 'recipient@example.test' }] }
             : path.includes('/slack/channels') ? { channels: [{ id: 'C87654321', name: 'customer-onboarding', private: false }] }
             : path.includes('/slack/send') ? { permalink: 'https://headquarters.slack.com/archives/D123/p123' }
@@ -119,18 +126,22 @@ describe('FinOps client connection display', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review Slack invitation' }))
     expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
     expect(screen.getByText('Test User', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText(/Connect QuickBooks: http/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeDisabled()
+    expect(screen.getByText('Click the highlighted name to edit it.')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Name shown to recipient' })).toHaveTextContent('Sample Entity')
+    expect(screen.getByRole('link', { name: 'Connect QuickBooks' })).toHaveAttribute('href', shareUrl)
+    expect(screen.getByText('Link expires 24 hours after it was created.')).toBeInTheDocument()
+    expect(screen.queryByText('[Sample Entity]')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/send'))).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Slack invitation previewed. No message was sent.')
+    expect(screen.getByRole('status')).toHaveTextContent('Slack invitation draft created. No message was sent.')
     fireEvent.click(screen.getByRole('button', { name: 'Review Slack invitation' }))
     expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('Search Slack people'), { target: { value: 'rec' } })
     fireEvent.click(await screen.findByRole('button', { name: /Recipient recipient@example.test/ }))
     expect(screen.getByPlaceholderText('Search Slack people')).toHaveValue('Recipient')
-    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeEnabled()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send in Slack' })).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toHaveFocus())
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByText('Invitation sent in Slack.', { exact: false })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
@@ -143,51 +154,41 @@ describe('FinOps client connection display', () => {
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/slack/send'))).toHaveLength(1)
   })
 
-  it('requires explicit linking after Slack returns a different email', async () => {
+  it('opens the Slack invitation review after authorization without another linking step', async () => {
     const token = 'a'.repeat(32)
     const shareUrl = `${window.location.origin}/automations/api/qbo/share/${token}`
     sessionStorage.setItem(`finops-slack-pending-${id}`, JSON.stringify({ environment: 'sandbox', url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', shareUrl, error: null }))
-    window.history.replaceState(null, '', `/automations/qbo/clients/${id}?slack_link_ready=${token}`)
+    window.history.replaceState(null, '', `/automations/qbo/clients/${id}?slack_linked=${token}`)
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = String(input)
-      const result = path.includes('/slack/pending') ? { user: { name: 'Slack User', email: 'slack@example.test' }, teamId: 'T12345678', shareToken: token }
-        : path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Slack User', email: 'slack@example.test' } }
+      const result = path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Slack User', email: 'slack@example.test' } }
           : path.includes('/slack/preview') ? { text: `*Connect QuickBooks for Sample Entity*\n<${shareUrl}|Connect QuickBooks>`, nonce: 'nonce-1', entityName: 'Sample Entity' }
             : { user: { name: 'Slack User', email: 'slack@example.test' } }
       return new Response(JSON.stringify(result), { status: 200 })
     })
     const auth = { user: { name: 'Test User', email: 'test@headquarters.co' } } as AuthContextValue
     render(<AuthContext.Provider value={auth}><ReconnectButton clientId={id} environment="sandbox" mode="connect" /></AuthContext.Provider>)
-    expect(await screen.findByRole('heading', { name: 'Link this Slack account?' })).toBeInTheDocument()
-    expect(screen.getByText('test@headquarters.co')).toBeInTheDocument()
-    expect(screen.getByText('slack@example.test', { exact: false })).toBeInTheDocument()
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Link Slack account' }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(true))
     expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(false)
     window.history.replaceState(null, '', '/')
   })
 
-  it('cancels an unwanted Slack identity without linking it or showing an error', async () => {
+  it('finishes a previously pending Slack authorization without another click', async () => {
     const token = 'b'.repeat(32)
     const shareUrl = `${window.location.origin}/automations/api/qbo/share/${token}`
     sessionStorage.setItem(`finops-slack-pending-${id}`, JSON.stringify({ environment: 'sandbox', url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', shareUrl, error: null }))
     window.history.replaceState(null, '', `/automations/qbo/clients/${id}?slack_link_ready=${token}`)
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = String(input)
-      const result = path.includes('/slack/pending') ? { user: { name: 'Slack User', email: 'slack@example.test' }, teamId: 'T12345678', shareToken: token }
-        : path.includes('/slack/status') ? { configured: true, connected: false, channelsConnected: false, user: null }
+      const result = path.includes('/slack/pending') ? { shareToken: token }
+        : path.includes('/slack/status') ? { configured: true, connected: true, channelsConnected: true, user: { name: 'Slack User', email: 'slack@example.test' } }
+          : path.includes('/slack/preview') ? { text: `Connect QuickBooks ${shareUrl}`, nonce: 'nonce-legacy', entityName: 'Entity' }
           : {}
       return new Response(JSON.stringify(result), { status: 200 })
     })
     render(<ReconnectButton clientId={id} environment="sandbox" mode="connect" />)
-    expect(await screen.findByRole('heading', { name: 'Link this Slack account?' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(await screen.findByRole('group', { name: 'Connection options' })).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Slack connection canceled.')
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(false)
-    expect(fetchMock.mock.calls.some(([input, init]) => String(input).includes('/slack/pending') && init?.method === 'DELETE')).toBe(true)
+    expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slack/confirm'))).toBe(true)
     window.history.replaceState(null, '', '/')
   })
 
@@ -207,12 +208,12 @@ describe('FinOps client connection display', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review Slack invitation' }))
     expect(await screen.findByRole('heading', { name: 'Review Slack invitation' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Channel' }))
-    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     fireEvent.change(screen.getByPlaceholderText('Search your Slack channels'), { target: { value: 'customer' } })
     fireEvent.click(await screen.findByRole('button', { name: 'customer-onboarding' }))
     expect(screen.getByPlaceholderText('Search your Slack channels')).toHaveValue('customer-onboarding')
-    expect(screen.getByRole('button', { name: 'Send in Slack' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Send in Slack' }))
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await screen.findByText('Invitation sent in Slack.', { exact: false })
     expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
     const send = fetchMock.mock.calls.find(([input]) => String(input).includes('/slack/send'))
@@ -232,16 +233,80 @@ describe('FinOps client connection display', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
     expect(await screen.findByRole('heading', { name: 'Review email invitation' })).toBeInTheDocument()
-    expect(screen.getByText('accounting@headquarters.co')).toBeInTheDocument()
+    expect(screen.getByText('accounting@headquarters.co')).toHaveClass('px-3.5')
     expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue(message.subject)
     expect(screen.getByTitle('Email invitation preview')).toHaveAttribute('srcdoc', expect.stringContaining(message.html))
-    expect(screen.getByRole('button', { name: 'Send email' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'customer@example.com' } })
-    expect(screen.getByRole('button', { name: 'Send email' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Subject' }), { target: { value: 'QuickBooks access for the team' } })
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    expect(screen.getByRole('dialog')).toHaveClass('max-h-[calc(100dvh-2rem)]')
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/preview'))).toBe(true)
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/send/start'))).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Gmail invitation previewed. No email was sent.')
+    expect(screen.getByRole('status')).toHaveTextContent('Gmail invitation draft created. No email was sent.')
+  })
+
+  it('keeps the connection modal open after sending through an authorized Gmail account', async () => {
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json(
+      String(input).includes('/gmail/preview')
+        ? { from: 'accounting@headquarters.co', entityName: 'Sample Entity', subject: 'Connect QuickBooks for Sample Entity', text: '', html: '<p>Preview</p>' }
+        : String(input).includes('/gmail/send/start') ? { sent: true }
+          : { client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl },
+    ))
+    render(<ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
+    await screen.findByRole('heading', { name: 'Review email invitation' })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'customer@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Invitation sent by email.')
+    expect(screen.getByRole('heading', { name: 'Connect QuickBooks' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/gmail/send/start'))).toBe(true)
+  })
+
+  it('starts a fresh invitation draft when a new connection link is created', async () => {
+    let linksCreated = 0
+    const previewRequests: Array<{ shareToken: string; entityName: string; subject: string }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).includes('/gmail/preview')) {
+        const body = JSON.parse(String(init?.body))
+        previewRequests.push(body)
+        return Response.json({ from: 'accounting@headquarters.co', ...body, text: '', html: '<p>Preview</p>' })
+      }
+      linksCreated += 1
+      return Response.json({ client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: `${window.location.origin}/automations/api/qbo/share/${String.fromCharCode(96 + linksCreated).repeat(32)}` })
+    })
+    render(<ReconnectButton clientId={id} entityName="Sample entity" environment="sandbox" mode="connect" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
+    await screen.findByRole('heading', { name: 'Review email invitation' })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'first@example.com' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Subject' }), { target: { value: 'Custom subject' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
+    await screen.findByRole('heading', { name: 'Review email invitation' })
+    expect(screen.getByLabelText('To')).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Connect QuickBooks for Sample Entity')
+    expect(previewRequests.at(-1)).toEqual({ shareToken: 'b'.repeat(32), entityName: 'Sample Entity', subject: 'Connect QuickBooks for Sample Entity' })
+  })
+
+  it('uses only the entity name for invitations when the client display name is missing', async () => {
+    const shareUrl = `${window.location.origin}/automations/api/qbo/share/${'a'.repeat(32)}`
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
+      String(input).includes('/gmail/preview')
+        ? { from: 'accounting@headquarters.co', entityName: 'Demo · Procurement Hub', subject: 'Connect QuickBooks for Demo · Procurement Hub', text: '', html: '<p>Preview</p>' }
+        : { client_id: id, environment: 'sandbox', redirect_url: 'https://appcenter.intuit.com/connect/oauth2?state=fixture', share_url: shareUrl },
+    ), { status: 200 }))
+    render(<ReconnectButton clientId={id} clientGroup="demo_operations" entityName="Demo · Procurement Hub" environment="sandbox" mode="connect" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect QuickBooks' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Gmail invitation' }))
+    await screen.findByRole('heading', { name: 'Review email invitation' })
+    const preview = fetchMock.mock.calls.find(([input]) => String(input).includes('/gmail/preview'))
+    expect(JSON.parse(String(preview?.[1]?.body)).entityName).toBe('Demo · Procurement Hub')
   })
 
   it('keeps authorization primary and reloads saved status from the detail endpoint', async () => {
@@ -280,19 +345,19 @@ describe('FinOps client connection display', () => {
   })
 
   it('opens an unavailable deep link with the connection filter applied', async () => {
-    const missing = { ...summary, id: '00000000-0000-4000-8000-000000000099', name: 'Needs verification', client_group: null }
+    const missing = { ...summary, id: '00000000-0000-4000-8000-000000000099', name: 'Needs Verification', client_group: null }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/clients?connection_status=1') ? [{ ...summary, connection_state: 'connected' }, { ...missing, connection_state: 'unavailable' }]
         : String(input).endsWith(`/${missing.id}`) ? { ...missing, connections: [] } : detail,
     ), { status: 200 }))
     render(<MemoryRouter initialEntries={['/qbo/clients?connection=unavailable']}><ClientListPage /></MemoryRouter>)
-    await screen.findByRole('link', { name: 'Needs verification' })
+    await screen.findByRole('link', { name: 'Needs Verification' })
     expect(screen.getByRole('button', { name: /More filters/ })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: 'QuickBooks connection Unavailable' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Sample client A' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sample Client A' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(screen.getByRole('button', { name: 'QuickBooks connection All connection states' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toBeInTheDocument()
   })
 
   it('opens overview deep links with the requested client grouping and connection filter', async () => {
@@ -357,12 +422,12 @@ describe('FinOps client connection display', () => {
   it('sorts client groups and their entities by name or creation date', async () => {
     const older = { ...summary, id: '00000000-0000-4000-8000-000000000020', name: 'Zulu entity', client_group: 'alpha_group', created_at: '2026-01-01T12:00:00Z' }
     const newer = { ...summary, id: '00000000-0000-4000-8000-000000000021', name: 'Alpha entity', client_group: 'alpha_group', created_at: '2026-03-01T12:00:00Z' }
-    const middle = { ...summary, id: '00000000-0000-4000-8000-000000000022', name: 'Middle entity', client_group: 'zulu_group', created_at: '2026-02-01T12:00:00Z' }
+    const middle = { ...summary, id: '00000000-0000-4000-8000-000000000022', name: 'Middle Entity', client_group: 'zulu_group', created_at: '2026-02-01T12:00:00Z' }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/clients?connection_status=1') ? [older, newer, middle].map((entity) => ({ ...entity, connection_state: 'unavailable' })) : { ...detail, connections: [] },
     ), { status: 200 }))
     render(<MemoryRouter><ClientListPage /></MemoryRouter>)
-    await screen.findByRole('link', { name: 'Middle entity' })
+    await screen.findByRole('link', { name: 'Middle Entity' })
     const names = () => within(screen.getByRole('list', { name: 'Entities by client' })).getAllByRole('button').filter((button) => button.getAttribute('aria-controls')?.startsWith('client-group-')).map((button) => button.getAttribute('aria-label'))
     expect(names()).toEqual(['Alpha Group, 2 entities', 'Zulu Group, 1 entity'])
     chooseFilter('Sort by', 'Client name Z–A')
@@ -370,10 +435,10 @@ describe('FinOps client connection display', () => {
     chooseFilter('Sort by', 'Newest created')
     expect(names()).toEqual(['Alpha Group, 2 entities', 'Zulu Group, 1 entity'])
     const alphaGroup = screen.getByRole('list', { name: 'Alpha Group entities' })
-    expect(within(alphaGroup).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Alpha entity', 'Zulu entity'])
+    expect(within(alphaGroup).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Alpha Entity', 'Zulu Entity'])
     chooseFilter('Sort by', 'Oldest created')
     expect(names()).toEqual(['Alpha Group, 2 entities', 'Zulu Group, 1 entity'])
-    expect(within(alphaGroup).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Zulu entity', 'Alpha entity'])
+    expect(within(alphaGroup).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Zulu Entity', 'Alpha Entity'])
   })
 
   it('starts long hierarchies collapsed and searches entity and client names', async () => {
@@ -399,70 +464,70 @@ describe('FinOps client connection display', () => {
   })
 
   it('groups entities under expandable clients and searches client names and unassigned records', async () => {
-    const another = { ...summary, id: '00000000-0000-4000-8000-000000000010', name: 'Sample client B' }
-    const legacy = { ...summary, id: '00000000-0000-4000-8000-000000000011', name: 'Legacy entity', client_group: null }
+    const another = { ...summary, id: '00000000-0000-4000-8000-000000000010', name: 'Sample Client B' }
+    const legacy = { ...summary, id: '00000000-0000-4000-8000-000000000011', name: 'Legacy Entity', client_group: null }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/clients?connection_status=1') ? [summary, another, legacy].map((entity) => ({ ...entity, connection_state: 'connected' })) : { ...detail, id: String(input).split('/').at(-1) },
     ), { status: 200 }))
     render(<MemoryRouter><ClientListPage /></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Legacy entity' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Legacy Entity' })).toBeInTheDocument()
     const groups = screen.getByRole('list', { name: 'Entities by client' })
     expect(within(groups).getAllByRole('listitem')).toHaveLength(5)
     expect(screen.getByRole('button', { name: 'Sample Group, 2 entities' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: 'No client assigned, 1 entity' })).toBeInTheDocument()
-    const firstEntity = screen.getByRole('link', { name: 'Sample client A' })
+    const firstEntity = screen.getByRole('link', { name: 'Sample Client A' })
     expect(firstEntity).not.toHaveTextContent('Sample Group')
-    expect(screen.getByRole('link', { name: 'Legacy entity' })).not.toHaveTextContent('No client assigned')
+    expect(screen.getByRole('link', { name: 'Legacy Entity' })).not.toHaveTextContent('No client assigned')
     fireEvent.click(screen.getByRole('button', { name: 'Sample Group, 2 entities' }))
     expect(screen.getByRole('button', { name: 'Sample Group, 2 entities' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'Sample client A' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sample Client A' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sample Group, 2 entities' }))
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sample Group, 2 entities' }))
     expect(screen.queryByRole('button', { name: /^Client All clients$/ })).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Sample Group' } })
     expect(screen.getByRole('button', { name: 'Sample Group, 2 entities' })).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'Sample Group, 2 entities' }))
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toHaveAttribute('href', `/qbo/clients/${id}`)
-    expect(screen.getByRole('link', { name: 'Sample client B' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Legacy entity' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toHaveAttribute('href', `/qbo/clients/${id}`)
+    expect(screen.getByRole('link', { name: 'Sample Client B' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Legacy Entity' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'No client assigned, 1 entity' })).not.toBeInTheDocument()
     expect(screen.getByText('2 of 3 entities')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'No client assigned' } })
-    expect(screen.getByRole('link', { name: 'Legacy entity' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Sample client A' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Legacy Entity' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sample Client A' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'No client assigned, 1 entity' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
   }, 10000)
 
   it('filters by insertion date, including an inclusive custom day', async () => {
     const recent = { ...summary, created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(), connection_state: 'connected' }
-    const older = { ...summary, id: '00000000-0000-4000-8000-000000000030', name: 'Older entity', created_at: '2025-01-15T12:00:00Z', connection_state: 'unavailable' }
+    const older = { ...summary, id: '00000000-0000-4000-8000-000000000030', name: 'Older Entity', created_at: '2025-01-15T12:00:00Z', connection_state: 'unavailable' }
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([recent, older]), { status: 200 }))
     render(<MemoryRouter><ClientListPage /></MemoryRouter>)
-    await screen.findByRole('link', { name: 'Older entity' })
+    await screen.findByRole('link', { name: 'Older Entity' })
     chooseFilter('Created', 'Last 7 days')
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Older entity' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Older Entity' })).not.toBeInTheDocument()
     chooseFilter('Created', 'Custom range')
-    expect(screen.queryByRole('link', { name: 'Older entity' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Older Entity' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.getByRole('button', { name: 'Created Last 7 days' })).toBeInTheDocument()
     expect(screen.queryByLabelText('From')).not.toBeInTheDocument()
     chooseFilter('Created', 'Custom range')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2025-01-15' } })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2025-01-15' } })
-    expect(screen.queryByRole('link', { name: 'Older entity' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Older Entity' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Apply range' }))
-    expect(screen.getByRole('link', { name: 'Older entity' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Sample client A' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Older Entity' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sample Client A' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('From')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Created Jan 15, 2025/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toBeInTheDocument()
   })
 
   it('shows the saved state without environment or review time in the list', async () => {
@@ -477,7 +542,7 @@ describe('FinOps client connection display', () => {
     expect(screen.queryByText(/21\/10\/2026/)).not.toBeInTheDocument()
     expect(screen.queryByText('No review recorded')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reconnect QuickBooks' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toHaveAttribute('href', `/qbo/clients/${id}`)
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toHaveAttribute('href', `/qbo/clients/${id}`)
     fireEvent.click(screen.getByRole('button', { name: /More filters/ }))
     expect(screen.getByRole('button', { name: 'QuickBooks connection All connection states' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sample Group, 1 entity' })).toBeInTheDocument()
@@ -503,18 +568,18 @@ describe('FinOps client connection display', () => {
     await screen.findByRole('button', { name: 'Sample Group, 1 entity' })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Sample' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sample Group, 1 entity' }))
-    fireEvent.click(screen.getByRole('link', { name: 'Sample client A' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Sample Client A' }))
     const breadcrumb = await screen.findByRole('navigation', { name: 'Entity breadcrumb' })
     expect(within(breadcrumb).getByRole('link', { name: 'Clients & Integrations' })).toHaveAttribute('href', '/qbo/clients?view=clients&connection=connected')
     expect(screen.queryByRole('link', { name: 'Back to list' })).not.toBeInTheDocument()
     fireEvent.click(within(breadcrumb).getByRole('link', { name: 'Clients & Integrations' }))
     expect(await screen.findByRole('searchbox', { name: 'Search' })).toHaveValue('Sample')
     expect(screen.getByRole('button', { name: 'Sample Group, 1 entity' })).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('link', { name: 'Sample client A' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client A' })).toBeInTheDocument()
   })
 
   it('shows Reconnect needed for an inactive client while preserving its record status', async () => {
-    const inactive = { ...summary, id: '00000000-0000-4000-8000-000000000005', name: 'Sample client F', status: 'inactive' }
+    const inactive = { ...summary, id: '00000000-0000-4000-8000-000000000005', name: 'Sample Client F', status: 'inactive' }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(
       String(input).includes('/clients?connection_status=1')
         ? [{ ...summary, connection_state: 'connected' }, { ...inactive, connection_state: 'reconnect-needed' }]
@@ -528,8 +593,8 @@ describe('FinOps client connection display', () => {
     expect(screen.queryByText('Unavailable')).not.toBeInTheDocument()
     chooseFilter('QuickBooks connection', 'Reconnect needed')
     expect(screen.getByText('Inactive entity')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sample client F' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Sample client A' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client F' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sample Client A' })).not.toBeInTheDocument()
   })
 
   it('places the saved review in client detail and keeps reconnect secondary', async () => {
@@ -547,7 +612,7 @@ describe('FinOps client connection display', () => {
     expect(screen.getByText(/Last checked:/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reconnect QuickBooks' })).toBeInTheDocument()
     expect(screen.queryByText('Reconnect QuickBooks', { selector: 'summary' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Sample client A' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sample Client A' })).toBeInTheDocument()
     expect(screen.getByText('Active entity')).toBeInTheDocument()
     expect(screen.getByText('Client').parentElement).toHaveTextContent('Sample Group')
     const connectionInfo = screen.getByRole('button', { name: 'About QuickBooks connection' })
@@ -572,7 +637,7 @@ describe('FinOps client connection display', () => {
     expect(screen.getByRole('button', { name: 'Delete entity' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reconnect QuickBooks' })).toBeInTheDocument()
     expect(screen.queryByText('Continue reconnect')).not.toBeInTheDocument()
-    expect(screen.queryByText('Reconnect QuickBooks from Sample client A')).not.toBeInTheDocument()
+    expect(screen.queryByText('Reconnect QuickBooks from Sample Client A')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect QuickBooks' }))
     expect(await screen.findByRole('link', { name: 'Open QuickBooks' })).toHaveAttribute('href', 'https://example.com/authorize')
   })
@@ -706,15 +771,15 @@ describe('FinOps client connection display', () => {
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Sample Group' } })
     chooseFilter('QuickBooks connection', 'Reconnect needed')
-    expect(screen.getByRole('link', { name: 'Sample client B' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Sample client A' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client B' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sample Client A' })).not.toBeInTheDocument()
     expect(screen.getByText('1 of 5 entities')).toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'No client assigned' } })
     expect(screen.getByText('No entities match these filters.')).toBeInTheDocument()
     chooseFilter('QuickBooks connection', 'Unavailable')
-    expect(screen.getByRole('link', { name: 'Sample client D' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sample client E' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client D' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sample Client E' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(screen.getAllByRole('listitem')).toHaveLength(8)
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()

@@ -10,8 +10,11 @@ import { modalEnterAction } from '../../components/modalEnterAction'
 import { FilterDropdown } from '../../components/FilterDropdown'
 import { InfoTooltip } from '../../components/InfoTooltip'
 import { EntitySelectionToolbar } from './EntitySelectionToolbar'
+import { EntityGroupControls, EntityGroupDisclosure } from './EntityGroupDisclosure'
+import { disambiguatedEntityName, entityClientName, groupEntitiesByClient, matchesEntityOrClient } from './entityClientGroups'
 import type { AccessGrant } from './AuthContext'
 import type { QboClient } from '../qbo/api/qboGatewayClient'
+import { getClientName } from '../qbo/utils'
 
 type Key = {
   id: string; owner_user_id: string; name: string; secret_suffix: string | null
@@ -193,6 +196,7 @@ export function MyApiKeysPage() {
   const [scopeMode, setScopeMode] = useState<'all' | 'selected'>('all')
   const [entitySearch, setEntitySearch] = useState('')
   const [showSelectedEntities, setShowSelectedEntities] = useState(false)
+  const [collapsedEntityGroups, setCollapsedEntityGroups] = useState<Set<string>>(new Set())
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [pending, setPending] = useState<Pending>(null)
   const [entityFilter, setEntityFilter] = useState('')
@@ -282,7 +286,10 @@ export function MyApiKeysPage() {
     .map((status) => ({ status, keys: historicalKeys.filter((key) => keyState(key) === status) }))
     .filter((group) => group.keys.length > 0)
   const expiringKeys = activeKeys.filter((key) => key.expires_at && daysUntil(key.expires_at) <= 30)
-  const entityName = (clientId: string) => clients.find((client) => client.id === clientId)?.name ?? `Entity ${clientId.slice(0, 8)}`
+  const entityName = (clientId: string) => {
+    const client = clients.find((item) => item.id === clientId)
+    return client ? disambiguatedEntityName(client, clients) : `Entity ${clientId.slice(0, 8)}`
+  }
   const allKeyGrants = keys.flatMap((key) => grants[key.id] ?? [])
   const entityOptions = [...new Set(allKeyGrants.map((grant) => grant.client_id).filter((id): id is string => Boolean(id)))]
     .map((id) => ({ value: id, label: entityName(id) })).sort((a, b) => a.label.localeCompare(b.label))
@@ -305,8 +312,8 @@ export function MyApiKeysPage() {
   const canIssuePurpose = purpose === 'qbo'
     ? selectedForPurpose.length > 0
     : purpose === 'entities' && Boolean(globalManageGrant && selectedForPurpose.some((grant) => grant.operation === 'client.read'))
-  const entityChoices = [...clients].sort((a, b) => a.name.localeCompare(b.name))
-    .filter((client) => client.name.toLocaleLowerCase().includes(entitySearch.trim().toLocaleLowerCase()))
+  const entityChoices = [...clients].sort((a, b) => entityClientName(a).localeCompare(entityClientName(b)) || a.name.localeCompare(b.name))
+    .filter((client) => matchesEntityOrClient(client, entitySearch))
   const selectedEntityActions = new Map<string, number>()
   for (const grant of selectedGrants) {
     if (grant.client_id && isScopedEntityGrant(grant.operation)) {
@@ -315,6 +322,7 @@ export function MyApiKeysPage() {
   }
   const selectedEntityCount = selectedEntityActions.size
   const visibleEntityChoices = entityChoices.filter((client) => !showSelectedEntities || selectedEntityActions.has(client.id)).slice(0, 50)
+  const visibleEntityGroups = groupEntitiesByClient(visibleEntityChoices)
   const grantsByEntity = new Map<string, GrantScope[]>()
   for (const grant of available) {
     if (!grant.client_id || !isScopedEntityGrant(grant.operation)) continue
@@ -350,6 +358,8 @@ export function MyApiKeysPage() {
     const grant = entityReadByClient.get(client.id)
     return grant ? [{ client, grant }] : []
   })
+  const visibleEntityReadChoices = entityReadChoices.filter(({ grant }) => !showSelectedEntities || selectedKeys.has(grantKey(grant))).slice(0, 50)
+  const visibleEntityReadGroups = groupEntitiesByClient(visibleEntityReadChoices.map(({ client }) => client))
   const selectedEntityReadCount = globalEntityReadGrant && selectedKeys.has(grantKey(globalEntityReadGrant))
     ? entityReadGrants.length : entityReadGrants.filter((grant) => selectedKeys.has(grantKey(grant))).length
   const reviewScope = purpose === 'qbo' && scopeMode === 'all' ? globalQboGrants.length ? 'All current and future entities' : `${selectedEntityCount} current available entities`
@@ -706,16 +716,19 @@ export function MyApiKeysPage() {
                     <label className="sr-only" htmlFor="key-entity-search">Find an entity</label>
                     <input id="key-entity-search" type="search" value={entitySearch} onChange={(event) => setEntitySearch(event.target.value)} placeholder="Search entities" className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-hq-teal focus:outline-none" />
                     <EntitySelectionToolbar allSelected={!selectableEntityChoices.length || selectableEntityChoices.every((client) => selectedEntityActions.has(client.id))} hasSelection={selectedEntityCount > 0} showSelectedOnly={showSelectedEntities} onSelectAll={selectAllEntities} onClear={clearEntitySelection} onToggleSelected={() => setShowSelectedEntities((current) => !current)} />
-                    <div className="mt-2 max-h-72 space-y-1 overflow-y-auto pr-1">{visibleEntityChoices.map((client) => {
+                    <EntityGroupControls keys={visibleEntityGroups.map((group) => group.key)} collapsed={collapsedEntityGroups} onChange={setCollapsedEntityGroups} />
+                    <div className="mt-2 space-y-2">{visibleEntityGroups.map((group) => <section key={group.key} aria-label={`Client ${group.label}`} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      <EntityGroupDisclosure label={group.label} open={!collapsedEntityGroups.has(group.key)} onToggle={() => setCollapsedEntityGroups((current) => { const next = new Set(current); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next })} />
+                      {!collapsedEntityGroups.has(group.key) && group.entities.map((client) => {
                       const choices = entityGrants(client.id)
                       const granted = selectedEntityActions.has(client.id)
                       const editGrant = choices.find((grant) => grant.operation === 'qbo.entity.edit')
                       const editEnabled = Boolean(editGrant && selectedKeys.has(grantKey(editGrant)))
                       return <div key={client.id} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${granted ? 'border-teal-200 bg-teal-50/60' : 'border-transparent'}`}>
-                        <button type="button" aria-label={`Select ${client.name}`} aria-pressed={granted} onClick={() => toggleEntity(client.id)} className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-medium text-slate-950">{client.name}</span><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${granted ? 'bg-teal-50 text-hq-teal' : 'bg-slate-100 text-slate-600'}`}>{granted ? 'Granted' : 'Not granted'}</span></button>
-                        {granted && <div role="group" aria-label={`QuickBooks access for ${client.name}`} className="flex shrink-0 items-center gap-2"><span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600">Read</span>{editGrant && <button type="button" aria-label={`Edit access for ${client.name}`} aria-pressed={editEnabled} onClick={() => toggleAccess(choices, 'edit')} className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${editEnabled ? 'border-hq-teal bg-teal-50 text-hq-teal' : 'border-slate-200 bg-white text-slate-600 hover:border-hq-teal'}`}>Edit</button>}</div>}
+                        <button type="button" aria-label={`Select ${disambiguatedEntityName(client, clients)}`} aria-pressed={granted} onClick={() => toggleEntity(client.id)} className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-medium text-slate-950">{getClientName(client)}</span><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${granted ? 'bg-teal-50 text-hq-teal' : 'bg-slate-100 text-slate-600'}`}>{granted ? 'Granted' : 'Not granted'}</span></button>
+                        {granted && <div role="group" aria-label={`QuickBooks access for ${disambiguatedEntityName(client, clients)}`} className="flex shrink-0 items-center gap-2"><span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600">Read</span>{editGrant && <button type="button" aria-label={`Edit access for ${disambiguatedEntityName(client, clients)}`} aria-pressed={editEnabled} onClick={() => toggleAccess(choices, 'edit')} className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${editEnabled ? 'border-hq-teal bg-teal-50 text-hq-teal' : 'border-slate-200 bg-white text-slate-600 hover:border-hq-teal'}`}>Edit</button>}</div>}
                       </div>
-                    })}{!visibleEntityChoices.length && <p className="py-3 text-sm text-slate-500">{showSelectedEntities ? 'No selected entities match your search.' : 'No matching entities'}</p>}</div>
+                    })}</section>)}{!visibleEntityChoices.length && <p className="py-3 text-sm text-slate-500">{showSelectedEntities ? 'No selected entities match your search.' : 'No matching entities'}</p>}</div>
                     {entityChoices.length > visibleEntityChoices.length && !showSelectedEntities && <p className="mt-2 text-xs text-slate-500">Showing the first 50. Search to find another entity.</p>}
                 </div>}
                 {purpose === 'entities' && <div>
@@ -729,7 +742,11 @@ export function MyApiKeysPage() {
                     <label className="sr-only" htmlFor="entity-key-scope-search">Find an entity</label>
                     <input id="entity-key-scope-search" type="search" value={entitySearch} onChange={(event) => setEntitySearch(event.target.value)} placeholder="Search entities" className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-hq-teal focus:outline-none" />
                     <EntitySelectionToolbar allSelected={!entityReadChoices.length || entityReadChoices.every(({ grant }) => selectedKeys.has(grantKey(grant)))} hasSelection={selectedEntityReadCount > 0} showSelectedOnly={showSelectedEntities} onSelectAll={selectAllEntityReads} onClear={clearEntityReads} onToggleSelected={() => setShowSelectedEntities((current) => !current)} />
-                    <div className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1">{entityReadChoices.filter(({ grant }) => !showSelectedEntities || selectedKeys.has(grantKey(grant))).slice(0, 50).map(({ client, grant }) => <button key={client.id} type="button" aria-label={`Select ${client.name}`} aria-pressed={selectedKeys.has(grantKey(grant))} onClick={() => toggleEntityRead(grant)} className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm ${selectedKeys.has(grantKey(grant)) ? 'border-hq-teal bg-teal-50 text-slate-950' : 'border-transparent text-slate-900 hover:bg-white'}`}><span className="min-w-0 truncate font-medium">{client.name}</span><span className="flex h-5 w-5 shrink-0 items-center justify-center">{selectedKeys.has(grantKey(grant)) && <Check aria-hidden="true" className="h-4 w-4 text-hq-teal" />}</span></button>)}{!entityReadChoices.length && <p className="py-3 text-sm text-slate-500">No matching entities</p>}</div>
+                    <EntityGroupControls keys={visibleEntityReadGroups.map((group) => group.key)} collapsed={collapsedEntityGroups} onChange={setCollapsedEntityGroups} />
+                    <div className="mt-2 space-y-2">{visibleEntityReadGroups.map((group) => <section key={group.key} aria-label={`Client ${group.label}`} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      <EntityGroupDisclosure label={group.label} open={!collapsedEntityGroups.has(group.key)} onToggle={() => setCollapsedEntityGroups((current) => { const next = new Set(current); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next })} />
+                      {!collapsedEntityGroups.has(group.key) && group.entities.map((client) => { const grant = entityReadByClient.get(client.id)!; return <button key={client.id} type="button" aria-label={`Select ${disambiguatedEntityName(client, clients)}`} aria-pressed={selectedKeys.has(grantKey(grant))} onClick={() => toggleEntityRead(grant)} className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm ${selectedKeys.has(grantKey(grant)) ? 'border-hq-teal bg-teal-50 text-slate-950' : 'border-transparent text-slate-900 hover:bg-white'}`}><span className="min-w-0 truncate font-medium">{getClientName(client)}</span><span className="flex h-5 w-5 shrink-0 items-center justify-center">{selectedKeys.has(grantKey(grant)) && <Check aria-hidden="true" className="h-4 w-4 text-hq-teal" />}</span></button> })}
+                    </section>)}{!visibleEntityReadChoices.length && <p className="py-3 text-sm text-slate-500">{showSelectedEntities ? 'No selected entities match your search.' : 'No matching entities'}</p>}</div>
                     {entityReadChoices.length > 50 && !showSelectedEntities && <p className="mt-2 text-xs text-slate-500">Showing the first 50. Search to find another entity.</p>}
                   </div>}
                 </div>}
