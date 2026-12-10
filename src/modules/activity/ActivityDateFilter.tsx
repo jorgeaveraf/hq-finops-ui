@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { FilterDropdown } from '../../components/FilterDropdown'
+import { modalEnterAction } from '../../components/modalEnterAction'
 
 const dateValue = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const displayDate = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -41,7 +42,7 @@ export function ActivityDateFilter({ from, to, onChange }: { from: string; to: s
       selectedLabelOverride={from ? `${displayDate(from)} – ${displayDate(to)}` : undefined}
       options={[{ value: '', label: 'Any time' }, { value: '1', label: 'Today' }, { value: '7', label: 'Last 7 days' }, { value: '15', label: 'Last 15 days' }]}
       footerOption={{ value: 'custom', label: 'Choose dates…' }} onChange={choose} />
-    {open && <dialog ref={dialog} aria-labelledby="activity-dates-title" onCancel={() => setOpen(false)} className="w-[min(25rem,calc(100%-2rem))] rounded-2xl border border-slate-200 p-5 shadow-xl backdrop:bg-slate-950/40">
+    {open && <dialog ref={dialog} aria-labelledby="activity-dates-title" onKeyDown={modalEnterAction} onCancel={() => setOpen(false)} className="w-[min(25rem,calc(100%-2rem))] rounded-2xl border border-slate-200 p-5 shadow-xl backdrop:bg-slate-950/40">
       <h2 id="activity-dates-title" className="text-lg font-semibold">Choose a date range</h2>
       <p className="mt-1 text-sm text-slate-600">Select dates within the last 15 days.</p>
       <p aria-live="polite" className="my-4 rounded-lg bg-slate-50 p-3 text-sm">{start ? displayDate(start) : 'Start date'} → {end ? displayDate(end) : 'End date'}</p>
@@ -63,7 +64,7 @@ export function ActivityDateFilter({ from, to, onChange }: { from: string; to: s
       </div>
       <div className="mt-5 flex justify-end gap-3 border-t border-slate-200 pt-4">
         <button type="button" onClick={() => setOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-        <button type="button" disabled={!start || !end} onClick={() => { onChange(start, end); setOpen(false) }} className="inline-flex items-center gap-2 rounded-lg bg-hq-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"><Check aria-hidden="true" className="h-4 w-4" />Use these dates</button>
+        <button type="button" data-modal-primary disabled={!start || !end} onClick={() => { onChange(start, end); setOpen(false) }} className="inline-flex items-center gap-2 rounded-lg bg-hq-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"><Check aria-hidden="true" className="h-4 w-4" />Use these dates</button>
       </div>
     </dialog>}
   </>

@@ -68,6 +68,31 @@ function mockKeyApi(initialKeys: Array<Record<string, unknown>> = [], initialGra
 }
 
 describe('user-owned API keys', () => {
+  it.each(['qbo', 'entities'] as const)('groups duplicate entity names by client for %s key setup', async (purpose) => {
+    mockKeyApi([], {}, [
+      { operation: 'client.read', client_id: null, environment: null },
+      { operation: 'qbo.entity.read', client_id: null, environment: null },
+      { operation: 'qbo.entity.edit', client_id: null, environment: null },
+    ])
+    const baseFetch = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => String(input).endsWith('/clients') ? Response.json([
+      { id: 'client-1', name: 'test_entity', client_group: 'group_a', client_group_display_name: 'Group A' },
+      { id: 'client-2', name: 'test_entity', client_group: 'group_b', client_group_display_name: 'Group B' },
+      { id: 'client-3', name: 'other_entity', client_group: 'group_a', client_group_display_name: 'Group A' },
+    ]) : baseFetch(input, init))
+    await act(async () => render(<MemoryRouter initialEntries={['/access/keys']}><AuthProvider><MyApiKeysPage /></AuthProvider></MemoryRouter>))
+    await openCreate(purpose)
+    fireEvent.click(screen.getByRole('button', { name: 'Selected entities' }))
+    const groupA = screen.getByRole('region', { name: 'Client Group A' })
+    const groupB = screen.getByRole('region', { name: 'Client Group B' })
+    expect(within(groupA).getByRole('button', { name: 'Select Test Entity · Group A' })).toBeInTheDocument()
+    expect(within(groupA).getByRole('button', { name: 'Select Other Entity' })).toBeInTheDocument()
+    expect(within(groupB).getByRole('button', { name: 'Select Test Entity · Group B' })).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Search entities'), { target: { value: 'Group B' } })
+    expect(screen.queryByRole('region', { name: 'Client Group A' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Client Group B' })).toBeInTheDocument()
+  })
+
   it('requires an explicit, clearly marked purpose before continuing', async () => {
     mockKeyApi()
     await act(async () => render(<MemoryRouter initialEntries={['/access/keys']}><AuthProvider><MyApiKeysPage /></AuthProvider></MemoryRouter>))

@@ -3,9 +3,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CreateClientPage } from '../modules/qbo/pages/CreateClientPage'
 import { ClientListPage } from '../modules/qbo/pages/ClientListPage'
+import type { QboClient } from '../modules/qbo/api/qboGatewayClient'
 
 const entityId = '00000000-0000-4000-8000-000000000010'
-const existing = [
+const existing: QboClient[] = [
   { id: entityId, name: 'Nova Farms Maine', client_group: 'nova_farms', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] },
   { id: '00000000-0000-4000-8000-000000000011', name: 'Nova Farms Massachusetts', client_group: 'nova_farms', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] },
   { id: '00000000-0000-4000-8000-000000000012', name: 'Legacy entity', client_group: null, status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] },
@@ -26,7 +27,7 @@ function renderForm() {
   )
 }
 
-function mockClients(onCreate?: (payload: Record<string, unknown>) => void) {
+function mockClients(onCreate?: (payload: Record<string, unknown>) => void, entities: QboClient[] = existing) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     if (String(input).endsWith('/clients/groups')) return Response.json([])
     if (String(input).endsWith('/clients') && init?.method === 'POST') {
@@ -34,7 +35,7 @@ function mockClients(onCreate?: (payload: Record<string, unknown>) => void) {
       onCreate?.(payload)
       return new Response(JSON.stringify({ ...existing[0], ...payload, id: entityId }), { status: 201 })
     }
-    return new Response(JSON.stringify(String(input).includes('/clients?connection_status=1') ? existing.map((entity) => ({ ...entity, connection_state: 'unavailable' })) : { ...existing[0], connections: [] }), { status: 200 })
+    return new Response(JSON.stringify(String(input).includes('/clients?connection_status=1') ? entities.map((entity) => ({ ...entity, connection_state: 'unavailable' })) : { ...existing[0], connections: [] }), { status: 200 })
   })
 }
 
@@ -85,12 +86,13 @@ describe('create entity modal', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Client Select a client' })).not.toBeDisabled())
     choose('Client', 'Nova Farms')
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Entity name' }), { target: { value: 'Nova Farms New Jersey' } })
-    expect(within(dialog).getByText('nova_farms_new_jersey')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Saved as/i)).not.toBeInTheDocument()
     choose('Environment', 'Sandbox')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
     expect(await screen.findByText('Created entity detail')).toBeInTheDocument()
     expect(submitted).toMatchObject({ name: 'nova_farms_new_jersey', client_group: 'nova_farms', metadata: { tier: 'sandbox' } })
-    expect(submitted).not.toHaveProperty('client_group_display_name')
+    expect(submitted).toHaveProperty('client_group_display_name', 'Nova Farms')
+    expect(submitted).toHaveProperty('display_name', 'Nova Farms New Jersey')
     expect(submitted).not.toHaveProperty('client_id')
   })
 
@@ -102,7 +104,6 @@ describe('create entity modal', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Client Select a client' })).not.toBeDisabled())
     choose('Client', 'Nova Farms')
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Entity name' }), { target: { value: 'Califórnia' } })
-    expect(within(dialog).getByText('california')).toBeInTheDocument()
     choose('Environment', 'Sandbox')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
     expect(await screen.findByText('Created entity detail')).toBeInTheDocument()
@@ -125,12 +126,12 @@ describe('create entity modal', () => {
     expect(await within(dialog).findByText('This client already exists. Select it from the list instead.')).toBeInTheDocument()
     expect(posted).toHaveLength(0)
     expect(within(dialog).getByRole('textbox', { name: 'Entity name' })).toHaveValue('Nova Farms Connecticut')
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Client name' }), { target: { value: 'New Demo Group' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Client name' }), { target: { value: 'new demo group' } })
     expect(within(dialog).queryByText(/Entities under this client appear together/)).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
     expect(await screen.findByText('Created entity detail')).toBeInTheDocument()
     expect(posted[0].client_group).toBe('new_demo_group')
-    expect(posted[0]).not.toHaveProperty('client_group_display_name')
+    expect(posted[0]).toHaveProperty('client_group_display_name', 'New Demo Group')
   })
 
   it('preserves an uppercase name for a newly created client without changing its key', async () => {
@@ -146,6 +147,7 @@ describe('create entity modal', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
     expect(await screen.findByText('Created entity detail')).toBeInTheDocument()
     expect(posted[0]).toMatchObject({ client_group: 'acs', client_group_display_name: 'ACS' })
+    expect(posted[0]).toMatchObject({ name: 'acs_ca', display_name: 'Acs Ca' })
   })
 
   it('rejects an existing entity name in the same client and environment before posting', async () => {
@@ -158,10 +160,22 @@ describe('create entity modal', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Entity name' }), { target: { value: ' nova farms   maine ' } })
     choose('Environment', 'Sandbox')
     fireEvent.blur(within(dialog).getByRole('textbox', { name: 'Entity name' }))
-    expect(within(dialog).getByText('An entity with this name already exists under this client and environment.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Already exists as “Nova Farms Maine” in Nova Farms · Sandbox.')).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create entity' }))
-    expect(within(dialog).getByText('An entity with this name already exists under this client and environment.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Already exists as “Nova Farms Maine” in Nova Farms · Sandbox.')).toBeInTheDocument()
     expect(posted).toHaveLength(0)
+  })
+
+  it('identifies the visible entity when a differently written name conflicts', async () => {
+    mockClients(undefined, [...existing, { id: '00000000-0000-4000-8000-000000000013', name: 'test_entity', display_name: 'Test Entity', client_group: 'nova_farms', status: 'active', metadata: { tier: 'sandbox' }, environments: ['sandbox'] }])
+    renderForm()
+    const dialog = screen.getByRole('dialog', { name: 'Create entity' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Client Select a client' })).not.toBeDisabled())
+    choose('Client', 'Nova Farms')
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Entity name' }), { target: { value: 'Test ENTITY' } })
+    choose('Environment', 'Sandbox')
+    fireEvent.blur(within(dialog).getByRole('textbox', { name: 'Entity name' }))
+    expect(within(dialog).getByText('Already exists as “Test Entity” in Nova Farms · Sandbox.')).toBeInTheDocument()
   })
 
   it('closes on Cancel and returns to the list', async () => {

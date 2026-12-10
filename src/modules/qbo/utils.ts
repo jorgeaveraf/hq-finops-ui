@@ -5,7 +5,14 @@ export function getClientId(client: QboClient) {
 }
 
 export function getClientName(client: QboClient) {
-  return client.name || client.id
+  return client.display_name?.trim() || formatEntityName(client.name) || client.id
+}
+
+export function formatEntityName(name: string | null | undefined) {
+  const value = (name || '').trim().replace(/\s+/g, ' ')
+  return value.replace(/_/g, ' ').split(' ').map((word) =>
+    word && word === word.toLowerCase() ? word.charAt(0).toUpperCase() + word.slice(1) : word,
+  ).join(' ')
 }
 
 export function formatClientGroup(clientGroup: string | null | undefined, displayName?: string | null) {

@@ -176,9 +176,9 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     }
   }, [customRangeEditing])
 
-  const reloadClients = useCallback(async () => {
+  const reloadClients = useCallback(async (showLoading = true) => {
     const currentRequest = ++requestId.current
-    setIsLoading(true)
+    if (showLoading) setIsLoading(true)
     setError(null)
     try {
       const [entities, groups] = await Promise.all([
@@ -193,7 +193,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     } catch (err) {
       if (currentRequest === requestId.current) setError(describeGatewayError(err, 'Unable to load entities.'))
     } finally {
-      if (currentRequest === requestId.current) setIsLoading(false)
+      if (currentRequest === requestId.current && showLoading) setIsLoading(false)
     }
   }, [readOnly])
 
@@ -227,6 +227,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
     const connection = entity.connection_state ?? 'unavailable'
     const matchesConnection = connectionFilter === 'all' || connection === connectionFilter
     const matchesSearch = !searchTerm || getClientName(entity).toLocaleLowerCase().includes(searchTerm)
+      || entity.name.toLocaleLowerCase().includes(searchTerm)
       || formatClientGroup(entity.client_group, entity.client_group_display_name).toLocaleLowerCase().includes(searchTerm)
       || (entity.client_group || '').includes(searchTerm)
     return matchesConnection && matchesSearch && matchesCreatedDate(entity, createdFilter, createdFrom, createdTo, now)
@@ -412,9 +413,11 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
                       collapsed={!isExpanded(group.key)}
                       onToggle={() => setExpandedGroups((current) => ({ ...current, [group.key]: !(current[group.key] ?? defaultExpanded) }))}
                       returnState={{ returnTo: `${location.pathname}${location.search}`, restoreList: { search, expandedGroups } }}
-                      canManage={!readOnly && group.key !== UNASSIGNED_FILTER && !group.hasDemo}
-                      destinations={groups.filter((candidate) => candidate.key !== group.key && candidate.key !== UNASSIGNED_FILTER && !candidate.hasDemo).map((candidate) => ({ key: candidate.key, label: candidate.label }))}
-                      onComplete={async (message) => { setGroupMessage(message); await reloadClients() }}
+                      canAddEntity={!readOnly && group.key !== UNASSIGNED_FILTER && !group.hasDemo}
+                      canManageActions={!readOnly && group.key !== UNASSIGNED_FILTER && !group.hasDemo}
+                      canDelete={savedGroups.some((saved) => saved.name === group.key)}
+                      destinations={groups.filter((candidate) => candidate.key !== group.key && candidate.key !== UNASSIGNED_FILTER && !candidate.hasDemo && (candidate.total > 0 || savedGroups.some((saved) => saved.name === candidate.key))).map((candidate) => ({ key: candidate.key, label: candidate.label }))}
+                      onComplete={async (message, keepDialogOpen) => { if (!keepDialogOpen) setGroupMessage(message); await reloadClients(false) }}
                     />
                   </li>
                 ))}
@@ -428,14 +431,16 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
   )
 }
 
-function ClientGroup({ group, collapsed, onToggle, returnState, canManage, destinations, onComplete }: {
+function ClientGroup({ group, collapsed, onToggle, returnState, canAddEntity, canManageActions, canDelete, destinations, onComplete }: {
   group: { key: string; label: string; entities: QboClient[]; total: number }
   collapsed: boolean
   onToggle: () => void
   returnState: ListReturnState
-  canManage: boolean
+  canAddEntity: boolean
+  canManageActions: boolean
+  canDelete: boolean
   destinations: { key: string; label: string }[]
-  onComplete: (message: string) => Promise<void>
+  onComplete: (message: string, keepDialogOpen?: boolean) => Promise<void>
 }) {
   const panelId = `client-group-${encodeURIComponent(group.key)}`
   return (
@@ -455,12 +460,12 @@ function ClientGroup({ group, collapsed, onToggle, returnState, canManage, desti
           <span className="shrink-0 text-xs font-medium text-slate-500">{group.total} {group.total === 1 ? 'entity' : 'entities'}</span>
         </button>
       </h3>
-        {canManage && <ClientGroupManager group={group.key} label={group.label} destinations={destinations} onComplete={onComplete} />}
+        {canManageActions && (canDelete || group.total > 0 && destinations.length > 0) && <ClientGroupManager group={group.key} label={group.label} entityCount={group.total} canDelete={canDelete} destinations={destinations} onComplete={onComplete} />}
       </div>
       <ul id={panelId} hidden={collapsed} className="divide-y divide-slate-100 border-t border-slate-200" aria-label={`${group.label} entities`}>
         {group.total === 0 && <li className="flex items-center justify-between gap-4 px-4 py-4 pl-11 text-sm text-slate-500">
           <span>No entities yet</span>
-          {canManage && <Link to={`/qbo/clients/new?client=${encodeURIComponent(group.key)}`} aria-label={`Add entity to ${group.label}`} className="icon-first-action shrink-0 rounded-lg px-2 text-hq-teal hover:text-hq-tealDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><Plus aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Add entity</span></Link>}
+          {canAddEntity && <Link to={`/qbo/clients/new?client=${encodeURIComponent(group.key)}`} aria-label={`Add entity to ${group.label}`} className="icon-first-action shrink-0 rounded-lg px-2 text-hq-teal hover:text-hq-tealDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal"><Plus aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Add entity</span></Link>}
         </li>}
         {group.entities.map((entity) => (
           <EntityRow key={getClientId(entity)} entity={entity} returnState={returnState} />

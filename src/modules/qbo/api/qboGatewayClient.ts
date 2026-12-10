@@ -14,6 +14,7 @@ export type QboClient = {
   id: string
   source?: 'demo'
   name: string
+  display_name?: string | null
   client_group: string | null
   client_group_display_name?: string | null
   status: string
@@ -26,6 +27,7 @@ export type QboClient = {
 
 export type CreateClientPayload = {
   entityName: string
+  entityDisplayName?: string
   clientGroup: string
   clientGroupDisplayName?: string
   environment: QboEnvironment
@@ -36,6 +38,7 @@ export type QboReconnectResponse = {
   client_id: string
   environment: QboEnvironment | string
   redirect_url?: string
+  share_url?: string
   message?: string
   request_id?: string
 }
@@ -89,7 +92,7 @@ export async function deleteClient(clientId: string): Promise<void> {
 export type ClientGroupImpact = {
   group: string
   display_name: string | null
-  entities: { id: string; name: string; connection_state?: string | null }[]
+  entities: { id: string; name: string; display_name?: string | null; connection_state?: string | null }[]
 }
 
 export async function getClientGroupImpact(group: string): Promise<ClientGroupImpact> {
@@ -116,6 +119,7 @@ export async function createClient(payload: CreateClientPayload, idempotencyKey:
     headers: { 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify({
       name: payload.entityName,
+      ...(payload.entityDisplayName ? { display_name: payload.entityDisplayName } : {}),
       client_group: payload.clientGroup,
       ...(payload.clientGroupDisplayName ? { client_group_display_name: payload.clientGroupDisplayName } : {}),
       metadata: { ...(payload.extraFields || {}), tier: payload.environment },
