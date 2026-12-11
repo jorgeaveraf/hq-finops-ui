@@ -158,7 +158,7 @@ describe('Dashboard', () => {
     expect(Boolean(screen.queryByText('Some entity details could not be loaded. Their connection state is unavailable, not confirmed disconnected.'))).toBe(warning)
     expect(Boolean(screen.queryByRole('heading', { name: 'Connections needing attention' }))).toBe(attention)
     expect(Boolean(screen.queryByText(/\d+ unavailable$/))).toBe(verification)
-    expect(screen.getByText('Reconnection needed').closest('div')).toHaveClass(attention ? 'text-amber-700' : 'text-slate-600')
+    expect(screen.getByText('Reconnection needed').closest('div')).toHaveClass('text-slate-600')
     expect(Boolean(screen.queryByText('All saved connection states are connected.'))).toBe(!warning && !attention && !verification)
   })
 })

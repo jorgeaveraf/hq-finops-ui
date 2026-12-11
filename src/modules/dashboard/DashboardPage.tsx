@@ -103,7 +103,7 @@ export function DashboardPage() {
                 <Stat label="Clients" value={overview.clientGroups} icon={<Building2 className="h-5 w-5" />} to="/qbo/clients?view=clients" />
                 <Stat label="Entities" value={overview.totalEntities ?? overview.activeClients} icon={<Building2 className="h-5 w-5" />} to="/qbo/clients?view=entities" />
                 <Stat label="Connected QuickBooks connections" value={overview.connected} icon={<CheckCircle2 className="h-5 w-5" />} to="/qbo/clients?view=entities&connection=connected" />
-                <Stat label="Reconnection needed" value={overview.disconnected} icon={<AlertCircle className="h-5 w-5" />} to="/qbo/clients?view=entities&connection=reconnect-needed" attention={overview.disconnected > 0} />
+                <Stat label="Reconnection needed" value={overview.disconnected} icon={<AlertCircle className="h-5 w-5" />} to="/qbo/clients?view=entities&connection=reconnect-needed" />
               </div>
 
               {overview.partial && (
@@ -155,10 +155,10 @@ export function DashboardPage() {
   )
 }
 
-function Stat({ label, value, icon, to, attention = false }: { label: string; value: number; icon: ReactNode; to: string; attention?: boolean }) {
+function Stat({ label, value, icon, to }: { label: string; value: number; icon: ReactNode; to: string }) {
   return (
     <Link to={to} className="group flex h-full flex-col rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-hq-teal/50 hover:bg-teal-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">
-      <div className={`flex items-center gap-2 text-sm font-medium group-hover:text-hq-teal ${attention ? 'text-amber-700' : 'text-slate-600'}`}>{icon}{label}</div>
+      <div className="flex items-center gap-2 text-sm font-medium text-slate-600 group-hover:text-hq-teal">{icon}{label}</div>
       <p className="mt-auto pt-3 text-3xl font-semibold tabular-nums text-slate-900 group-hover:text-hq-teal">{value}</p>
     </Link>
   )
