@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { AuthProvider } from './modules/auth/AuthProvider'
@@ -15,6 +16,8 @@ import { useAuth } from './modules/auth/useAuth'
 import { LoginPage } from './modules/auth/LoginPage'
 import { DashboardPage } from './modules/dashboard/DashboardPage'
 import { ClientListPage } from './modules/qbo/pages/ClientListPage'
+
+const DeveloperPage = lazy(() => import('./modules/developer/DeveloperPage').then((module) => ({ default: module.DeveloperPage })))
 import { ClientDetailPage } from './modules/qbo/pages/ClientDetailPage'
 import { CreateClientPage } from './modules/qbo/pages/CreateClientPage'
 import { AppLayout } from './layout/AppLayout'
@@ -67,6 +70,7 @@ function App() {
               <Route path="/access/users/:userId" element={<AccessUserDetailPage />} />
             </Route>
             <Route element={<RequireActivityRead />}><Route path="/access/activity" element={<ActivityPage />} /></Route>
+            <Route path="/developer" element={<Suspense fallback={<p className="p-8 text-sm text-slate-600">Loading Gateway documentation...</p>}><DeveloperPage /></Suspense>} />
             <Route element={<RequireClientRead />}>
               <Route path="/qbo/clients" element={<ClientsRoute />}>
                 <Route element={<RequireAdmin />}>

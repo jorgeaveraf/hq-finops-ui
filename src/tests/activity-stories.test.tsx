@@ -188,6 +188,26 @@ it('shows the QuickBooks record and a concise audit detail', async () => {
   expect(within(event).getByRole('button', { name: 'Copy support reference' })).toBeInTheDocument()
 })
 
+it('identifies a denied FinOps explorer read in Activity', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (String(input).includes('/access/activity/actors?')) return Response.json([])
+    return Response.json({ items: [{
+      id: 'finops-read', occurred_at: '2026-12-11T15:31:02Z', reference_id: 'req-finops',
+      actor: 'Unidentified actor', key_name: 'Unidentified API key', client_name: null,
+      target_name: null, environment: 'sandbox', channel: 'finops',
+      method: 'GET', path: '/clients', http_status: 401,
+      action: 'Tried to view entity list', category: 'read', status: 'denied',
+    }], next_cursor: null, total_count: 1 })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  const event = await screen.findByRole('article')
+  expect(event).toHaveTextContent('FinOps explorer')
+  fireEvent.click(within(event).getByText('Details'))
+  expect(event).toHaveTextContent('GET /clients')
+  expect(event).toHaveTextContent('ChannelFinOps explorer')
+  expect(event).toHaveTextContent('HTTP status401')
+})
+
 it('shows concrete permission changes in an access event', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     if (String(input).includes('/access/activity/actors?')) return Response.json([])

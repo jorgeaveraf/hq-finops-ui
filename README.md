@@ -1,5 +1,9 @@
 # Headquarters FinOps UI
 
+## Gateway explorer (local)
+
+Start the local QBO Gateway and the sibling FinOps API sandbox stack, then run this UI with `npm run dev -- --host 127.0.0.1` or its local Compose file. Sign in with Google at `http://localhost:5173/automations/` and open **Gateway explorer** in the navigation, or go directly to `http://localhost:5173/automations/developer`. Choose a company and environment, paste a managed API key, expand an operation in Swagger and use **Try it out**. The key exists only while this page is open and is sent in a request header through FinOps API; it is never placed in the URL. Swagger receives only catalog-approved read operations. An unselected company hides company-specific routes. The Gateway decides permissions and records the `finops` channel in Activity.
+
 React + Vite + TypeScript frontend for managing HQ QuickBooks clients and integrations. The Node API lives in the separate, local sibling repository `../hq-finops-api`; the two repositories communicate only through HTTP.
 
 ## Local sandbox (Docker)

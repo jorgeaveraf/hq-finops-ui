@@ -19,6 +19,7 @@ type ActivityItem = {
   actor: string
   actor_name?: string | null
   key_name: string | null
+  channel?: string | null
   client_name: string | null
   target_name: string | null
   target_email?: string | null
@@ -263,6 +264,8 @@ export function ActivityPage() {
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                   <time className="tabular-nums" dateTime={item.occurred_at} aria-label={date.toLocaleString('en-US')}>{date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time>
                   {item.key_name && <><span aria-hidden="true">·</span><span>Using API key {item.key_name}</span></>}
+                  {item.channel === 'finops' && <><span aria-hidden="true">·</span><span>FinOps explorer</span></>}
+                  {item.channel === 'mcp' && <><span aria-hidden="true">·</span><span>MCP</span></>}
                   {item.environment && <><span aria-hidden="true">·</span><span>{item.environment === 'prod' ? 'Production' : item.environment === 'sandbox' ? 'Sandbox' : item.environment}</span></>}
                   {item.status !== 'completed' && <><span aria-hidden="true">·</span><span className="font-semibold">{item.status === 'denied' ? 'Denied' : item.status === 'failed' ? 'Failed' : 'Outcome unknown'}</span></>}
                 </div>
@@ -283,6 +286,7 @@ export function ActivityPage() {
                 {item.client_name && <div><dt className="text-slate-500">Entity</dt><dd className="font-medium text-slate-800">{item.client_name}</dd></div>}
                 {item.environment && <div><dt className="text-slate-500">Environment</dt><dd className="font-medium text-slate-800">{item.environment === 'prod' ? 'Production' : item.environment === 'sandbox' ? 'Sandbox' : item.environment}</dd></div>}
                 {item.key_name && <div><dt className="text-slate-500">API key</dt><dd className="font-medium text-slate-800">{item.key_name}</dd></div>}
+                {item.channel && <div><dt className="text-slate-500">Channel</dt><dd className="font-medium text-slate-800">{item.channel === 'finops' ? 'FinOps explorer' : item.channel === 'mcp' ? 'MCP' : item.channel === 'api' ? 'Direct API' : item.channel}</dd></div>}
                 {item.reference_id && <div className="sm:col-span-2"><dt className="text-slate-500">Support reference</dt><dd className="mt-1 flex items-center gap-2 break-all font-mono text-slate-800"><span>{item.reference_id}</span><CopyValue value={item.reference_id} label="Copy support reference" /></dd></div>}
               </dl>
             </details>}

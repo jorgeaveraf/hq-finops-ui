@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Activity, ChevronDown, Home, LogOut, PlugZap, UserRound, Users } from 'lucide-react'
+import { Activity, ChevronDown, Code2, Home, LogOut, PlugZap, UserRound, Users } from 'lucide-react'
 import { useAuth } from '../modules/auth/useAuth'
 import hqLogo from '../assets/hq-logo.png'
 
 const navItems = [
   { to: '/', label: 'Overview', icon: Home },
   { to: '/qbo/clients', label: 'Clients & Integrations', icon: PlugZap },
+  { to: '/developer', label: 'Gateway explorer', icon: Code2 },
 ]
 const activityNavItem = { to: '/access/activity', label: 'Activity', icon: Activity }
 const usersNavItem = { to: '/access/users', label: 'People and access', icon: Users }
