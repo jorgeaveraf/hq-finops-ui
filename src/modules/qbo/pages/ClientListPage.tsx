@@ -232,9 +232,8 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
       || (entity.client_group || '').includes(searchTerm)
     return matchesConnection && matchesSearch && matchesCreatedDate(entity, createdFilter, createdFrom, createdTo, now)
   })
-  const entityCountText = filtersActive
-    ? `${visibleEntities.length} of ${clients.length} entities`
-    : clients.length === 1 ? '1 entity' : `${clients.length} entities`
+  const entityCount = filtersActive ? visibleEntities.length : clients.length
+  const entityCountText = entityCount === 1 ? '1 entity' : `${entityCount} entities`
   const groups = clientGroups.map((group) => ({
     key: group,
     label: formatClientGroup(group, savedGroups.find((item) => item.name === group)?.display_name ?? clients.find((entity) => entity.client_group === group && entity.client_group_display_name)?.client_group_display_name),
@@ -410,6 +409,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
                   <li key={group.key}>
                     <ClientGroup
                       group={group}
+                      filtered={filtersActive}
                       collapsed={!isExpanded(group.key)}
                       onToggle={() => setExpandedGroups((current) => ({ ...current, [group.key]: !(current[group.key] ?? defaultExpanded) }))}
                       returnState={{ returnTo: `${location.pathname}${location.search}`, restoreList: { search, expandedGroups } }}
@@ -431,8 +431,9 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
   )
 }
 
-function ClientGroup({ group, collapsed, onToggle, returnState, canAddEntity, canManageActions, canDelete, destinations, onComplete }: {
+function ClientGroup({ group, filtered, collapsed, onToggle, returnState, canAddEntity, canManageActions, canDelete, destinations, onComplete }: {
   group: { key: string; label: string; entities: QboClient[]; total: number }
+  filtered: boolean
   collapsed: boolean
   onToggle: () => void
   returnState: ListReturnState
@@ -443,13 +444,14 @@ function ClientGroup({ group, collapsed, onToggle, returnState, canAddEntity, ca
   onComplete: (message: string, keepDialogOpen?: boolean) => Promise<void>
 }) {
   const panelId = `client-group-${encodeURIComponent(group.key)}`
+  const displayedCount = filtered ? group.entities.length : group.total
   return (
     <section aria-label={group.label}>
       <div className="flex items-center bg-slate-50">
       <h3 className="min-w-0 flex-1">
         <button
           type="button"
-          aria-label={`${group.label}, ${group.total} ${group.total === 1 ? 'entity' : 'entities'}`}
+          aria-label={`${group.label}, ${displayedCount} ${displayedCount === 1 ? 'entity' : 'entities'}`}
           aria-expanded={!collapsed}
           aria-controls={panelId}
           onClick={onToggle}
@@ -457,7 +459,7 @@ function ClientGroup({ group, collapsed, onToggle, returnState, canAddEntity, ca
         >
           <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${collapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
           <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${group.key === UNASSIGNED_FILTER ? 'text-slate-600' : 'text-slate-900 group-hover:text-hq-teal'}`}>{group.label}</span>
-          <span className="shrink-0 text-xs font-medium text-slate-500">{group.total} {group.total === 1 ? 'entity' : 'entities'}</span>
+          <span className="shrink-0 text-xs font-medium text-slate-500">{displayedCount} {displayedCount === 1 ? 'entity' : 'entities'}</span>
         </button>
       </h3>
         {canManageActions && (canDelete || group.total > 0 && destinations.length > 0) && <ClientGroupManager group={group.key} label={group.label} entityCount={group.total} canDelete={canDelete} destinations={destinations} onComplete={onComplete} />}
