@@ -103,30 +103,13 @@ export function DashboardPage() {
                 <Stat label="Clients" value={overview.clientGroups} icon={<Building2 className="h-5 w-5" />} to="/qbo/clients?view=clients" />
                 <Stat label="Entities" value={overview.totalEntities ?? overview.activeClients} icon={<Building2 className="h-5 w-5" />} to="/qbo/clients?view=entities" />
                 <Stat label="Connected QuickBooks connections" value={overview.connected} icon={<CheckCircle2 className="h-5 w-5" />} to="/qbo/clients?view=entities&connection=connected" />
-                <Stat label="Reconnection needed" value={overview.disconnected} icon={<AlertCircle className="h-5 w-5" />} to="/qbo/clients?view=entities&connection=reconnect-needed" attention={overview.disconnected > 0} />
+                <Stat label="Reconnection needed" value={overview.disconnected} icon={<AlertCircle className="h-5 w-5" />} to="/qbo/clients?view=entities&connection=reconnect-needed" />
               </div>
 
               {overview.partial && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
                   Some entity details could not be loaded. Their connection state is unavailable, not confirmed disconnected.
                 </div>
-              )}
-
-              {overview.disconnectedClients.length > 0 && (
-                <section aria-labelledby="disconnected-heading">
-                  <h2 id="disconnected-heading" className="text-sm font-semibold text-slate-900">Connections needing attention</h2>
-                  <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
-                    {overview.disconnectedClients.slice(0, 5).map((client) => (
-                      <li key={`${client.id}-${client.environment}`}>
-                        <Link to={`/qbo/clients/${client.id}`} aria-label={`View ${client.name} detail`} className="group flex items-center justify-between gap-3 px-4 py-3 text-sm text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-hq-teal">
-                          <span className="font-medium">{client.name}</span>
-                          <span className="flex items-center gap-1 text-hq-teal"><span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">View detail</span><ArrowUpRight className="h-4 w-4" aria-hidden="true" /></span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                  {overview.disconnectedClients.length > 5 && <p className="mt-2 text-xs text-slate-500">{overview.disconnectedClients.length - 5} more connections need reconnection.</p>}
-                </section>
               )}
 
               {needsVerification > 0 && (
@@ -155,10 +138,10 @@ export function DashboardPage() {
   )
 }
 
-function Stat({ label, value, icon, to, attention = false }: { label: string; value: number; icon: ReactNode; to: string; attention?: boolean }) {
+function Stat({ label, value, icon, to }: { label: string; value: number; icon: ReactNode; to: string }) {
   return (
     <Link to={to} className="group flex h-full flex-col rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-hq-teal/50 hover:bg-teal-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">
-      <div className={`flex items-center gap-2 text-sm font-medium group-hover:text-hq-teal ${attention ? 'text-amber-700' : 'text-slate-600'}`}>{icon}{label}</div>
+      <div className="flex items-center gap-2 text-sm font-medium text-slate-600 group-hover:text-hq-teal">{icon}{label}</div>
       <p className="mt-auto pt-3 text-3xl font-semibold tabular-nums text-slate-900 group-hover:text-hq-teal">{value}</p>
     </Link>
   )
