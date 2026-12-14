@@ -161,6 +161,14 @@
 :root[data-theme='dark'] .api-console-engine .swagger-ui :is(.highlight-code, .highlight-code > pre) { background: #14212e !important; }
 
 /* A quiet execution context and a continuous, single-column reference. */
+.developer-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  margin-top: -24px;
+  padding: 24px 0 8px;
+  background: var(--theme-page, #f5f7fb);
+}
 .developer-page .developer-context {
   padding: 2px 0 18px;
   border: 0;
@@ -230,3 +238,24 @@
 .api-console-actions button { padding: 8px 10px; border-radius: 6px; color: var(--theme-accent, #148c8b); font-weight: 600; background: var(--theme-surface-soft, #eef6f6); }
 .api-console-actions button:hover { background: var(--theme-surface-hover, #e5f1f1); }
 @media (max-width: 720px) { .api-console-toolbar { flex-wrap: wrap; } }
+
+/* Match FinOps form controls and navigation items; method badges retain their shape. */
+.developer-page { --developer-control-radius: 12px; }
+.api-console-search,
+.api-console-actions button,
+.api-console-engine .swagger-ui .opblock,
+.api-console-engine .swagger-ui .opblock-summary:hover,
+.api-console-engine .swagger-ui .btn,
+.api-console-engine .swagger-ui :is(input:not([type='checkbox']):not([type='radio']), select, textarea),
+.api-console-engine .swagger-ui :is(.model-box, .opblock-body pre, .highlight-code > pre) {
+  border-radius: var(--developer-control-radius) !important;
+}
+
+/* The operation header paints its own hover surface, so its corners must
+   follow the same outline as the surrounding FinOps control. */
+.api-console-engine .swagger-ui .opblock:not(.is-open) .opblock-summary {
+  border-radius: var(--developer-control-radius) !important;
+}
+.api-console-engine .swagger-ui .opblock.is-open .opblock-summary {
+  border-radius: var(--developer-control-radius) var(--developer-control-radius) 0 0 !important;
+}

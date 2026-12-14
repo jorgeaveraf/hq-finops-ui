@@ -49,8 +49,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => { active = false }
   }, [])
 
-  const startGoogleLogin = () => {
-    window.location.assign('/automations/api/auth/google/start')
+  const startGoogleLogin = (next?: string) => {
+    const suffix = next && /^\/automations\/mcp\/consent\?request=[A-Za-z0-9_-]{43}$/.test(next)
+      ? `?next=${encodeURIComponent(next)}` : ''
+    window.location.assign(`/automations/api/auth/google/start${suffix}`)
   }
 
   const refreshAccess = async () => {

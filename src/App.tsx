@@ -14,6 +14,7 @@ import { AccessUserDetailPage } from './modules/auth/AccessUserDetailPage'
 import { RequireUsersAdmin } from './modules/auth/RequireUsersAdmin'
 import { useAuth } from './modules/auth/useAuth'
 import { LoginPage } from './modules/auth/LoginPage'
+import { McpConsentPage } from './modules/auth/McpConsentPage'
 import { DashboardPage } from './modules/dashboard/DashboardPage'
 import { ClientListPage } from './modules/qbo/pages/ClientListPage'
 
@@ -55,6 +56,7 @@ function App() {
         />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/mcp/consent" element={<RequireAuth><McpConsentPage /></RequireAuth>} />
           <Route
             element={
               <RequireAuth>

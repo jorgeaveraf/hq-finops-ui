@@ -1,0 +1,7 @@
+services:
+  web:
+    environment:
+      FINOPS_LOCAL_TLS_CERT: /app/tls/localhost.pem
+      FINOPS_LOCAL_TLS_KEY: /app/tls/localhost-key.pem
+    volumes:
+      - ./.local-tls:/app/tls:ro

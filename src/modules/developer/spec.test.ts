@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDeveloperSelection, selectedCompanySpec } from './spec'
+import { applyDeveloperOAuthSelection, applyDeveloperSelection, selectedCompanySpec } from './spec'
 
 const company = '12345678-1234-1234-1234-123456789012'
 
@@ -24,8 +24,13 @@ describe('Gateway explorer operation presentation', () => {
     expect(spec.paths['/clients'].get.parameters).toEqual([])
     expect(spec.paths['/auth/connect'].get.tags).toEqual(['auth'])
     expect(spec.paths['/auth/connect'].get.parameters).toEqual([])
-    expect(Object.keys(selectedCompanySpec({ paths: { '/qbo/{client_id}/invoices': { get: {} } } }, '').paths)).toEqual([])
-    expect(selectedCompanySpec({ paths: { '/auth/connect': { get: {} } } }, '').paths).toEqual({})
+    const unselected = selectedCompanySpec({ paths: {
+      '/qbo/{client_id}/invoices': { get: { parameters: [{ name: 'client_id', in: 'path' }] } },
+      '/auth/connect': { get: { parameters: [{ name: 'client_id', in: 'query' }] } },
+    } }, '')
+    expect(Object.keys(unselected.paths)).toEqual(['/qbo/{client_id}/invoices', '/auth/connect'])
+    expect(unselected.paths['/qbo/{client_id}/invoices'].get.parameters).toEqual([{ name: 'client_id', in: 'path' }])
+    expect(unselected.paths['/auth/connect'].get.parameters).toEqual([{ name: 'client_id', in: 'query' }])
   })
 
   it('preserves Gateway tags and leaves newly published untagged routes to Swagger', () => {
@@ -50,5 +55,32 @@ describe('Gateway explorer operation presentation', () => {
     const connect = applyDeveloperSelection({ method: 'GET', url: '/automations/api/developer/proxy/auth/connect' }, 'qgk_example', 'sandbox', company)
     expect(connect.url).toContain(`client_id=${company}&env=sandbox`)
     expect(connect.url).not.toContain('qgk_example')
+  })
+
+  it('uses the FinOps session for OAuth writes and connection links', () => {
+    const write = applyDeveloperOAuthSelection({ method: 'POST',
+      url: `/automations/api/developer/oauth-proxy/qbo/${company}/invoices`,
+      headers: { 'X-API-Key': 'stale-key', Authorization: 'Bearer stale' } }, 'sandbox', company, 'csrf-session')
+    expect(write.url).toContain('environment=sandbox')
+    expect(write.headers['X-CSRF-Token']).toBe('csrf-session')
+    expect(write.headers['X-API-Key']).toBeUndefined()
+    expect(write.headers.Authorization).toBeUndefined()
+    const connect = applyDeveloperOAuthSelection({ method: 'GET',
+      url: '/automations/api/developer/oauth-proxy/auth/connect' }, 'sandbox', company, 'csrf-session')
+    expect(connect.url).toContain(`client_id=${company}&env=sandbox`)
+    expect(connect.headers['X-CSRF-Token']).toBe('csrf-session')
+    expect(() => applyDeveloperOAuthSelection({ method: 'PATCH', url: write.url }, 'sandbox', company, null)).toThrow()
+    expect(() => applyDeveloperOAuthSelection({ method: 'POST', url: 'https://other.example/qbo' }, 'sandbox', company, 'csrf-session')).toThrow()
+    const createClient = applyDeveloperOAuthSelection({ method: 'POST',
+      url: '/automations/api/developer/oauth-proxy/clients' }, 'sandbox', '', 'csrf-session')
+    expect(createClient.url).not.toContain('env=')
+    expect(createClient.headers['X-CSRF-Token']).toBe('csrf-session')
+    const listClients = applyDeveloperOAuthSelection({ method: 'GET',
+      url: '/automations/api/developer/oauth-proxy/clients' }, 'sandbox', '', null)
+    expect(listClients.url).toContain('env=sandbox')
+    const rotate = applyDeveloperOAuthSelection({ method: 'POST',
+      url: `/automations/api/developer/oauth-proxy/clients/${company}/credentials/rotate` },
+    'sandbox', company, 'csrf-session')
+    expect(rotate.url).toContain('environment=sandbox')
   })
 })

@@ -25,7 +25,7 @@ export type AuthContextValue = {
   isAuthenticated: boolean
   isLoading: boolean
   logout: () => Promise<void>
-  startGoogleLogin: () => void
+  startGoogleLogin: (next?: string) => void
   refreshAccess: () => Promise<MyAccess>
 }
 
