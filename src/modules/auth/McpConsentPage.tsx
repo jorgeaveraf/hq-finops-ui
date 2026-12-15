@@ -44,15 +44,15 @@ export function McpConsentPage() {
     <section className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-soft sm:p-8" aria-labelledby="mcp-consent-title">
       <img src={hqLogo} alt="Headquarters" className="h-10 w-10 rounded-full object-contain" />
       <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-hq-teal">FinOps access</p>
-      <h1 id="mcp-consent-title" className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Connect {consent?.client || 'an app'} to FinOps?</h1>
+      <h1 id="mcp-consent-title" className="mcp-consent-client-name mt-2 text-2xl font-semibold tracking-tight text-slate-900">Connect {consent?.client || 'an app'} to FinOps?</h1>
       {consent && <>
         <div className="mt-5 space-y-2 text-sm leading-6 text-slate-700">
-          <p>Use QBO Gateway as <strong className="font-semibold text-slate-900">{user?.email || consent.user.email}</strong>.</p>
+          <p>Use QBO Gateway as <strong className="mcp-consent-user-email font-semibold text-slate-900">{user?.email || consent.user.email}</strong>.</p>
           <p>Access follows your FinOps permissions. Each write still requires approval.</p>
         </div>
         {clientOrigin && <p className="mt-3 text-xs text-slate-500">Client: {clientOrigin}</p>}
         <details className="group mt-5 text-sm text-slate-600">
-          <summary className="w-fit cursor-pointer rounded-md font-medium text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">Connection details</summary>
+          <summary className="mcp-consent-details-toggle w-fit cursor-pointer rounded-md font-medium text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">Connection details</summary>
           <dl className="mt-3 space-y-2 break-all rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-5">
             <div><dt className="font-semibold text-slate-700">Client ID</dt><dd>{consent.client_id}</dd></div>
             <div><dt className="font-semibold text-slate-700">Return to</dt><dd>{new URL(consent.redirect_uri).origin}</dd></div>

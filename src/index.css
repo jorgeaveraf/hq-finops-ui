@@ -73,6 +73,8 @@ body {
   .icon-first-action:is(:hover, :focus-visible, [aria-expanded="true"]) > .icon-first-label { max-width: 14rem; margin-left: .5rem; opacity: 1; }
 }
 @media (max-width: 767px) {
+  .mcp-consent-client-name, .mcp-consent-user-email { overflow-wrap: anywhere; }
+  .mcp-consent-details-toggle { display: flex; min-height: 44px; align-items: center; }
   .mobile-app-nav { scrollbar-width: none; }
   .mobile-app-nav::-webkit-scrollbar { display: none; }
   .mobile-app-nav a { min-height: 44px; }
