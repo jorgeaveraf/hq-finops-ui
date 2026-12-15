@@ -75,6 +75,9 @@ body {
 @media (max-width: 767px) {
   .mobile-app-nav { scrollbar-width: none; }
   .mobile-app-nav::-webkit-scrollbar { display: none; }
+  .mobile-app-nav a { min-height: 44px; }
+  .account-access-nav a { display: inline-flex; min-height: 44px; align-items: center; padding-bottom: 0; }
+  .icon-first-action, .access-view .icon-first-action { min-width: 44px; min-height: 44px; }
   .people-row-actions { opacity: 1; pointer-events: auto; }
   .people-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .people-row > :first-child,
@@ -87,6 +90,9 @@ body {
   .client-list-sort-row { align-items: stretch; flex-direction: column; }
   .client-list-sort-control { width: 100%; max-width: none; }
   .client-list-sort-row > button { align-self: flex-end; }
+  .client-group-name { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  .client-group-count { display: inline-flex; min-width: 1.5rem; align-items: center; justify-content: center; padding: 2px 5px; border-radius: 5px; background: var(--theme-surface-hover, #edf3f7); }
+  .client-group-count-unit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .icon-first-label { transition: none; }

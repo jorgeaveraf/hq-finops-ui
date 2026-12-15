@@ -227,7 +227,14 @@
 .api-schema-disclosure > summary:hover { color: var(--theme-text, #172b3b); }
 :root[data-theme='dark'] .developer-page .developer-context { background: transparent; }
 @media (max-width: 640px) {
-  .api-console-engine .swagger-ui .parameters-col_name { width: 32%; min-width: 100px; padding-right: 10px; }
+  .api-console-engine .swagger-ui table.parameters thead { display: none; }
+  .api-console-engine .swagger-ui table.parameters tbody,
+  .api-console-engine .swagger-ui table.parameters tr,
+  .api-console-engine .swagger-ui table.parameters td { display: block; width: 100%; min-width: 0; }
+  .api-console-engine .swagger-ui table.parameters tr { border-bottom: 1px solid var(--theme-border, #cbd5e1); padding: 12px 0; }
+  .api-console-engine .swagger-ui table.parameters tr:last-child { border-bottom: 0; }
+  .api-console-engine .swagger-ui table.parameters .parameters-col_name { padding: 0 0 6px; }
+  .api-console-engine .swagger-ui table.parameters .parameters-col_description { padding: 0; }
   .api-console-engine .swagger-ui .opblock-body { padding-right: 12px; padding-left: 12px; }
 }
 .api-console-engine .swagger-ui pre code span { background: transparent !important; }
@@ -455,4 +462,23 @@
   display: block;
   width: max-content;
   white-space: pre;
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .developer-context > div:first-child {
+    grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+  }
+
+  .developer-context > div:first-child > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .api-console-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .api-console-search-group { width: 100%; }
+  .api-console-actions { justify-content: flex-end; }
 }
