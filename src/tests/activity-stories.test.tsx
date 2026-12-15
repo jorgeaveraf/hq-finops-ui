@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ActivityPage } from '../modules/activity/ActivityPage'
-import { ActivityPersonFilter } from '../modules/activity/ActivityPersonFilter'
 import { ActivityDateFilter } from '../modules/activity/ActivityDateFilter'
 import { MemoryRouter, NavLink, Route, Routes } from 'react-router-dom'
 
@@ -13,57 +12,21 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = originalClose
 })
 
-it('keeps a long person list scrollable and lets the last email be selected', () => {
-  const onChange = vi.fn()
-  const actors = Array.from({ length: 40 }, (_, index) => ({ email: `person${String(index).padStart(2, '0')}@example.test`, deleted: false }))
-  render(<ActivityPersonFilter value="" actors={actors} onChange={onChange} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  expect(screen.getAllByRole('button').map((button) => button.textContent)).not.toContain('person00@example.test')
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'pe' } })
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'per' } })
-  const suggestions = screen.getByLabelText('Email suggestions')
-  expect(suggestions).toHaveClass('max-h-44', 'overflow-y-auto')
-  expect(within(suggestions).getAllByRole('button')).toHaveLength(40)
-  fireEvent.click(within(suggestions).getByRole('button', { name: 'person39@example.test' }))
-  expect(onChange).toHaveBeenCalledWith('person39@example.test')
-})
-
-it('shows email suggestions from the third character and hides them when search is shortened', () => {
-  render(<ActivityPersonFilter value="" actors={[{ email: 'fna@example.test', deleted: false }]} onChange={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  const search = screen.getByRole('searchbox', { name: 'Search by email' })
-  fireEvent.change(search, { target: { value: 'fn' } })
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-  fireEvent.change(search, { target: { value: 'fna' } })
-  expect(screen.getByRole('button', { name: 'fna@example.test' })).toBeInTheDocument()
-  fireEvent.change(search, { target: { value: 'fn' } })
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-})
-
-it('shows a deleted account only when it has activity in the selected view', async () => {
+it('searches activity by words and resets the search when changing scope', async () => {
   const requests: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input)
     requests.push(url)
-    if (url.includes('/access/activity/actors?')) return Response.json(url.includes('scope=completed')
-      ? [{ email: 'former@example.test', deleted: true }, { email: 'current@example.test', deleted: false }]
-      : [{ email: 'current@example.test', deleted: false }])
     return Response.json({ items: [], next_cursor: null, total_count: 0 })
   })
   render(<MemoryRouter><ActivityPage /></MemoryRouter>)
   await screen.findByText('No activity found')
   expect(screen.getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true')
-  await waitFor(() => expect(requests.some((url) => url.includes('/access/activity/actors?scope=completed&detailed=true'))).toBe(true))
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'former' } })
-  expect(await screen.findByRole('button', { name: 'former@example.test Deleted account' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'invoice jorge' } })
+  await waitFor(() => expect(requests.some((url) => url.includes('search=invoice+jorge'))).toBe(true))
   fireEvent.click(screen.getByRole('button', { name: 'QBO transactions' }))
-  await waitFor(() => expect(requests.some((url) => url.includes('/access/activity/actors?scope=qbo_transactions&detailed=true'))).toBe(true))
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'former@example.test Deleted account' })).not.toBeInTheDocument())
+  await waitFor(() => expect(requests.some((url) => url.includes('scope=qbo_transactions&page=1') && !url.includes('search='))).toBe(true))
+  expect(screen.getByRole('searchbox', { name: 'Search activity' })).toHaveValue('')
 })
 
 it('returns to All activity when Activity navigation is clicked from QBO transactions', async () => {

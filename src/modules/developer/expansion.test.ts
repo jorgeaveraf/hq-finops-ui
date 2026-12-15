@@ -21,4 +21,13 @@ describe('Explorer expansion across Swagger instances', () => {
     expect(restored({}, operation, true)).toBe(false)
     expect(dispatch).toHaveBeenCalledWith(operation, false)
   })
+
+  it('refreshes the toolbar only when a section changes', () => {
+    const refresh = vi.fn()
+    const show = createExpansionPlugin(new Map(), refresh)().statePlugins.layout.wrapActions.show(vi.fn())
+    show(['operations', 'qbo', 'list_classes'], true)
+    expect(refresh).not.toHaveBeenCalled()
+    show(['operations-tag', 'qbo'], true)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
 })

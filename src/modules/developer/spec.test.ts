@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { applyDeveloperOAuthSelection, applyDeveloperSelection, selectedCompanySpec } from './spec'
+import { applyDeveloperOAuthSelection, applyDeveloperSelection, EXPLORER_COMPANY_ID, selectedCompanyRequestUrl, selectedCompanySpec } from './spec'
 
 const company = '12345678-1234-1234-1234-123456789012'
 
 describe('Gateway explorer operation presentation', () => {
+  it('uses the selected company only when a request is sent', () => {
+    const url = `/automations/api/developer/oauth-proxy/qbo/${EXPLORER_COMPANY_ID}/accounts/{account_id}`
+    expect(selectedCompanyRequestUrl(url, company)).toContain(`/qbo/${company}/accounts/`)
+    expect(() => selectedCompanyRequestUrl(url, '')).toThrow('Choose a company')
+    expect(selectedCompanyRequestUrl('/automations/api/developer/oauth-proxy/clients', company))
+      .toBe('/automations/api/developer/oauth-proxy/clients')
+  })
   it('shows only a selected company route and removes its path input', () => {
     const spec = selectedCompanySpec({ paths: {
       '/qbo/{client_id}/invoices': { get: { tags: ['qbo'], parameters: [

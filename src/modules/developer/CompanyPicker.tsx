@@ -1,12 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, LoaderCircle, LockKeyhole } from 'lucide-react'
 
 type CompanyOption = { value: string; label: string }
 
-export function CompanyPicker({ value, options, onChange }: {
+export function CompanyPicker({ value, options, onChange, onOpen, loading = false, error = false, disabled = false, disabledMessage = 'Enter an API key first' }: {
   value: string
   options: CompanyOption[]
   onChange: (value: string) => void
+  onOpen?: () => void
+  loading?: boolean
+  error?: boolean
+  disabled?: boolean
+  disabledMessage?: string
 }) {
   const id = useId()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -15,6 +20,7 @@ export function CompanyPicker({ value, options, onChange }: {
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  useEffect(() => { if (disabled) setOpen(false) }, [disabled])
   const selected = options.find((option) => option.value === value)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const matches = normalizedQuery ? options.filter((option) => option.label.toLocaleLowerCase().includes(normalizedQuery)) : options
@@ -45,12 +51,14 @@ export function CompanyPicker({ value, options, onChange }: {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
     <span id={`${id}-label`} className="label mb-1.5 block">Company</span>
-    <button ref={triggerRef} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="listbox"
+    <button ref={triggerRef} type="button" disabled={disabled} aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="listbox"
       aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
-      onClick={() => { setQuery(''); setOpen((current) => !current) }}
-      className="input-base flex min-h-11 w-full items-center justify-between gap-3 text-left hover:border-slate-300 focus-visible:ring-2 focus-visible:ring-hq-teal/30">
-      <span id={`${id}-value`} className={`truncate ${selected ? 'text-slate-900' : 'text-slate-500'}`}>{selected?.label ?? 'Choose a company'}</span>
-      <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      onClick={() => { setQuery(''); if (!open) onOpen?.(); setOpen((current) => !current) }}
+      className={`input-base flex min-h-11 w-full items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-hq-teal/30 ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70' : 'hover:border-slate-300'}`}>
+      <span id={`${id}-value`} className={`truncate ${selected ? 'text-slate-900' : 'text-slate-500'}`}>{disabled ? disabledMessage : selected?.label ?? 'Choose a company'}</span>
+      {disabled ? <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+        : loading ? <LoaderCircle aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-hq-teal motion-reduce:animate-none" />
+          : <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />}
     </button>
     {open && <div className="absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/15">
       <div className="border-b border-slate-200 p-2">
@@ -65,8 +73,10 @@ export function CompanyPicker({ value, options, onChange }: {
             className="input-base min-h-10 w-full py-2" />
         </div>
       </div>
-      <div id={`${id}-options`} role="listbox" aria-labelledby={`${id}-label`} className="max-h-60 overflow-y-auto overscroll-contain p-1">
-        {matches.length ? matches.map((option, index) => <button key={option.value} ref={(element) => { optionRefs.current[index] = element }}
+      <div id={`${id}-options`} role="listbox" aria-labelledby={`${id}-label`} aria-busy={loading} className="max-h-60 overflow-y-auto overscroll-contain p-1">
+        {loading ? <div role="status" className="flex items-center gap-2 px-3 py-3 text-sm text-slate-500"><LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />Loading companies…</div>
+          : error ? <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-slate-500">Could not load companies.<button type="button" onClick={onOpen} className="font-semibold text-hq-teal">Retry</button></div>
+            : matches.length ? matches.map((option, index) => <button key={option.value} ref={(element) => { optionRefs.current[index] = element }}
           type="button" role="option" aria-selected={value === option.value} tabIndex={-1}
           onClick={() => choose(option)}
           onKeyDown={(event) => {

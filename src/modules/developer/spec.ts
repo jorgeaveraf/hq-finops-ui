@@ -4,6 +4,15 @@ export type DeveloperSpec = {
   [key: string]: unknown
 }
 
+// Keep Swagger's operation identity stable while the selected company changes.
+export const EXPLORER_COMPANY_ID = '00000000-0000-0000-0000-000000000000'
+
+export function selectedCompanyRequestUrl(url: string, companyId: string): string {
+  if (!url.includes(EXPLORER_COMPANY_ID)) return url
+  if (!companyId) throw new Error('Choose a company before testing this operation')
+  return url.replaceAll(EXPLORER_COMPANY_ID, companyId)
+}
+
 function isSelectedContextParameter(path: string, parameter: { name: string; in: string }): boolean {
   if (parameter.in === 'path' && parameter.name === 'client_id') return true
   if (parameter.in !== 'query') return false

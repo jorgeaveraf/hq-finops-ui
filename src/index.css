@@ -44,6 +44,7 @@ body {
   outline-offset: 3px;
 }
 .access-view .email-address-input:focus-visible { outline: none; }
+.access-view .activity-search-input:focus-visible { outline: none; }
 .access-view button { min-height: 36px; }
 .access-view button.invitation-email-switch { min-height: 24px; }
 .access-view .key-modal-title:focus-visible { outline: none; }
