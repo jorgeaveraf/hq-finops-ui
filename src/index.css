@@ -74,7 +74,6 @@ body {
 }
 @media (max-width: 767px) {
   .mcp-consent-client-name, .mcp-consent-user-email { overflow-wrap: anywhere; }
-  .mcp-consent-details-toggle { display: flex; min-height: 44px; align-items: center; }
   .mobile-app-nav { scrollbar-width: none; }
   .mobile-app-nav::-webkit-scrollbar { display: none; }
   .mobile-app-nav a { min-height: 44px; }
@@ -95,6 +94,10 @@ body {
   .client-group-name { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
   .client-group-count { display: inline-flex; min-width: 1.5rem; align-items: center; justify-content: center; padding: 2px 5px; border-radius: 5px; background: var(--theme-surface-hover, #edf3f7); }
   .client-group-count-unit { display: none; }
+}
+@media (max-width: 1023px) {
+  .mcp-consent-details-toggle { display: flex; min-height: 44px; align-items: center; }
+  .mcp-consent-actions .icon-first-action { min-width: 44px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .icon-first-label { transition: none; }

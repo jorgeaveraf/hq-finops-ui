@@ -58,7 +58,7 @@ export function McpConsentPage() {
             <div><dt className="font-semibold text-slate-700">Return to</dt><dd>{new URL(consent.redirect_uri).origin}</dd></div>
           </dl>
         </details>
-        <div className="mt-7 flex flex-wrap justify-end gap-3">
+        <div className="mcp-consent-actions mt-7 flex flex-wrap justify-end gap-3">
           <button type="button" aria-label="Cancel connection" disabled={busy} onClick={() => void decide(false)} className="icon-first-action rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Cancel</span></button>
           <button type="button" aria-label={`Connect ${consent.client}`} disabled={busy} onClick={() => void decide(true)} className="icon-first-action rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white hover:bg-hq-tealDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50">{busy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Check aria-hidden="true" className="h-4 w-4" />}<span className="icon-first-label">{busy ? 'Connecting…' : `Connect ${consent.client}`}</span></button>
         </div>
