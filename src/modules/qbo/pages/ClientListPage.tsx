@@ -375,8 +375,8 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
                 </div>}
               </div>
             </div>
-            <div className="flex items-end justify-between gap-2 sm:justify-end sm:gap-5">
-              <div className="min-w-0 max-w-52 flex-1 sm:flex-none sm:w-52">
+            <div className="client-list-sort-row flex items-end justify-between gap-2 sm:justify-end sm:gap-5">
+              <div className="client-list-sort-control min-w-0 max-w-52 flex-1 sm:flex-none sm:w-52">
                 <FilterDropdown
                   label="Sort by"
                   placeholder="Client name A–Z"

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Info } from 'lucide-react'
 
 export function InfoTooltip({ label, text, align = 'left', placement = 'bottom' }: { label: string; text: string; align?: 'left' | 'center' | 'right'; placement?: 'top' | 'bottom' }) {
@@ -6,6 +6,23 @@ export function InfoTooltip({ label, text, align = 'left', placement = 'bottom' 
   const tooltipId = useId()
   const rootRef = useRef<HTMLSpanElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const tooltipRef = useRef<HTMLSpanElement>(null)
+  const [mobileLeft, setMobileLeft] = useState<number | null>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const position = () => {
+      if (window.innerWidth > 640) { setMobileLeft(null); return }
+      const root = rootRef.current?.getBoundingClientRect()
+      const tooltip = tooltipRef.current?.getBoundingClientRect()
+      if (!root || !tooltip) return
+      const left = Math.max(16, Math.min(root.left, window.innerWidth - tooltip.width - 16))
+      setMobileLeft(left - root.left)
+    }
+    position()
+    window.addEventListener('resize', position)
+    return () => window.removeEventListener('resize', position)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -50,8 +67,10 @@ export function InfoTooltip({ label, text, align = 'left', placement = 'bottom' 
       </button>
       {open && (
         <span
+          ref={tooltipRef}
           id={tooltipId}
           role="tooltip"
+          style={mobileLeft === null ? undefined : { left: mobileLeft, right: 'auto', transform: 'none' }}
           className={`absolute ${align === 'right' ? 'right-0' : align === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0'} ${placement === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} z-30 w-72 max-w-[calc(100vw-3rem)] rounded-lg bg-slate-900 px-3 py-2 text-left text-xs font-normal leading-relaxed text-white shadow-lg`}
         >
           {text}

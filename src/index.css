@@ -72,6 +72,22 @@ body {
   .icon-first-label { max-width: 0; margin-left: 0; opacity: 0; transition: max-width .2s ease, margin-left .2s ease, opacity .15s ease; }
   .icon-first-action:is(:hover, :focus-visible, [aria-expanded="true"]) > .icon-first-label { max-width: 14rem; margin-left: .5rem; opacity: 1; }
 }
+@media (max-width: 767px) {
+  .mobile-app-nav { scrollbar-width: none; }
+  .mobile-app-nav::-webkit-scrollbar { display: none; }
+  .people-row-actions { opacity: 1; pointer-events: auto; }
+  .people-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .people-row > :first-child,
+  .people-row > :last-child { grid-column: 1 / -1; }
+  .people-row > :last-child { width: 100%; justify-content: space-between; }
+}
+@media (max-width: 400px) {
+  .access-person-step { min-width: 0; flex-direction: column; gap: 4px; padding: 7px 2px; font-size: 11px; line-height: 1.2; text-align: center; }
+  .access-person-step > span:last-child { max-width: 100%; overflow-wrap: anywhere; }
+  .client-list-sort-row { align-items: stretch; flex-direction: column; }
+  .client-list-sort-control { width: 100%; max-width: none; }
+  .client-list-sort-row > button { align-self: flex-end; }
+}
 @media (prefers-reduced-motion: reduce) {
   .icon-first-label { transition: none; }
 }

@@ -232,7 +232,7 @@ export function AppLayout() {
           <div className="flex items-center gap-2 font-semibold text-slate-900"><img src={hqLogo} alt="HQ" className="h-9 w-9 rounded-full object-contain" />QBO Gateway</div>
           <AccountMenu compact mobile />
         </header>
-        <nav ref={mobileNavRef} aria-label="Mobile navigation" className="flex w-full gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
+        <nav ref={mobileNavRef} aria-label="Mobile navigation" className="mobile-app-nav flex w-full gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
           {items.map((item) => {
             const Icon = item.icon
             return <NavLink key={item.to} to={item.to} className={({ isActive }) => [
