@@ -235,7 +235,7 @@ export function ActivityPage() {
           <button type="button" aria-pressed={scope === 'qbo_transactions'} onClick={() => changeScope('qbo_transactions')} className={`border-b-2 px-0.5 py-3 text-sm font-semibold ${scope === 'qbo_transactions' ? 'border-hq-teal text-hq-teal' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>QBO transactions</button>
         </div>
         <div className="flex items-center gap-2">
-          <span aria-live="polite" className="py-2 text-xs tabular-nums text-slate-500">{loading ? 'Updating…' : error ? 'Activity unavailable' : typeof totalCount === 'number' ? `${totalCount} ${totalCount === 1 ? 'event' : 'events'}` : `${page?.items.length ?? 0} events on this page`}</span>
+          <span aria-live="polite" className="py-2 text-xs tabular-nums text-slate-500">{error ? 'Activity unavailable' : typeof totalCount === 'number' ? `${totalCount} ${totalCount === 1 ? 'event' : 'events'}` : page ? `${page.items.length} events on this page` : ''}</span>
           <button type="button" aria-label="Refresh activity" disabled={loading} onClick={() => void refreshActivity()} className="icon-first-action rounded-lg px-2 text-sm font-medium text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /><span className="icon-first-label">Refresh</span></button>
         </div>
       </div>
@@ -267,7 +267,7 @@ export function ActivityPage() {
     </section>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" onClick={() => applyFilters({...filters})} className="ml-2 font-semibold underline">Try again</button></p>}
     {refreshError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Could not refresh Activity: {refreshError} <button type="button" onClick={() => void refreshActivity()} className="ml-2 font-semibold underline">Try again</button></p>}
-    {loading && !page ? <p role="status" className="text-sm text-slate-600">Loading activity…</p> : error ? null : !page?.items.length ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm"><p className="font-medium text-slate-900">No activity found</p><p className="mt-1 text-slate-600">{scope === 'qbo_transactions' ? 'No QBO transactions match these filters. Check All activity.' : 'Try other words, dates, or advanced filters.'}</p></div> : <div aria-busy={loading} aria-label="Activity history" className="rounded-xl border border-slate-200 bg-white">
+    {error ? null : loading && !page ? <p role="status" className="text-sm text-slate-600">Loading activity…</p> : !page?.items.length ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm"><p className="font-medium text-slate-900">No activity found</p><p className="mt-1 text-slate-600">{scope === 'qbo_transactions' ? 'No QBO transactions match these filters. Check All activity.' : 'Try other words, dates, or advanced filters.'}</p></div> : <div aria-busy={loading} aria-label="Activity history" className="rounded-xl border border-slate-200 bg-white">
       <div className={loading ? 'opacity-60' : undefined}>{page.items.map((item, index) => {
         const date = new Date(item.occurred_at)
         const day = date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })

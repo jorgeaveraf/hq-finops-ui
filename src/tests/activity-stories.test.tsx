@@ -138,6 +138,27 @@ it('combines advanced filters with keyword, retains them when collapsed, and cle
   expect(screen.getByRole('searchbox', { name: 'Search activity' })).toHaveValue('')
 })
 
+it('keeps the Activity error steady while a changed filter is pending', async () => {
+  let resolveRetry: ((response: Response) => void) | undefined
+  let requests = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    requests += 1
+    if (requests === 1) return Response.json({ message: 'Invalid Activity filters' }, { status: 400 })
+    return new Promise<Response>((resolve) => { resolveRetry = resolve })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  await screen.findByRole('alert')
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'invoice' } })
+  await waitFor(() => expect(requests).toBe(2))
+  expect(screen.getByRole('alert')).toHaveTextContent('Invalid Activity filters')
+  expect(screen.getByText('Activity unavailable')).toBeInTheDocument()
+  expect(screen.queryByText('Updating…')).not.toBeInTheDocument()
+  expect(screen.queryByText('Loading activity…')).not.toBeInTheDocument()
+  resolveRetry?.(Response.json({ items: [], next_cursor: null, total_count: 0 }))
+  await screen.findByText('No activity found')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('can clear a date filter with Any time', async () => {
   const requests: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
