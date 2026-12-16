@@ -18,6 +18,19 @@ describe('McpConnectDialog prompts', () => {
     writeText.mockClear()
   })
 
+  it('offers supported setup guides when production has no registered OAuth clients', async () => {
+    vi.mocked(apiRequest).mockResolvedValueOnce({ status: 'configured', resource: 'https://qbo.headquarters.co/mcp', clients: [] })
+    render(<McpConnectDialog onClose={vi.fn()} />)
+    await screen.findByRole('tabpanel', { name: 'Agentic development' })
+    fireEvent.click(screen.getByRole('tab', { name: 'Traditional development' }))
+    fireEvent.click(screen.getByRole('button', { name: 'LLM provider Select one' }))
+    expect(screen.getByRole('option', { name: 'Claude Code' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Codex' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: 'Codex' }))
+    expect(screen.getByRole('textbox', { name: '1. Add server' })).toHaveValue(
+      'codex mcp add finops-qbo --url https://qbo.headquarters.co/mcp')
+  })
+
   it('uses distinct agentic prompts for OAuth and API key', async () => {
     render(<McpConnectDialog onClose={vi.fn()} />)
     const panel = await screen.findByRole('tabpanel', { name: 'Agentic development' })

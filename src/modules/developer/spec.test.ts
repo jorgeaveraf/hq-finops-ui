@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { applyDeveloperOAuthSelection, applyDeveloperSelection, EXPLORER_COMPANY_ID, selectedCompanyRequestUrl, selectedCompanySpec } from './spec'
+import { applyDeveloperOAuthSelection, applyDeveloperSelection, EXPLORER_COMPANY_ID, operationUsesSelectedCompany, selectedCompanyRequestUrl, selectedCompanySpec } from './spec'
 
 const company = '12345678-1234-1234-1234-123456789012'
 
 describe('Gateway explorer operation presentation', () => {
+  it('distinguishes global operations from those using the selected company', () => {
+    expect(operationUsesSelectedCompany('/clients/groups')).toBe(false)
+    expect(operationUsesSelectedCompany('/clients')).toBe(false)
+    expect(operationUsesSelectedCompany('/qbo/accessible-clients')).toBe(false)
+    expect(operationUsesSelectedCompany('/qbo/{client_id}/payments')).toBe(true)
+    expect(operationUsesSelectedCompany(`/qbo/${EXPLORER_COMPANY_ID}/payments`)).toBe(true)
+    expect(operationUsesSelectedCompany('/auth/connect')).toBe(true)
+  })
   it('uses the selected company only when a request is sent', () => {
     const url = `/automations/api/developer/oauth-proxy/qbo/${EXPLORER_COMPANY_ID}/accounts/{account_id}`
     expect(selectedCompanyRequestUrl(url, company)).toContain(`/qbo/${company}/accounts/`)

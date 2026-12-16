@@ -6,8 +6,11 @@ import { McpClientPicker } from './McpClientPicker'
 import './mcp-connect.css'
 
 type Client = { id: string; name: string }
-type Connection = { status: 'ready' | 'configured' | 'unavailable' | 'not_configured'; resource?: string; clients?: Client[] }
+type Connection = { status: 'ready' | 'configured' | 'unavailable' | 'not_configured'; resource?: string }
 type Manual = { add: string; login: string }
+// These are setup guides, not the server's registered OAuth clients. The server
+// also accepts dynamic OAuth registration, so it may report clients: [] in production.
+const providers: Client[] = [{ id: 'claude-code', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }]
 const tokenName = 'FINOPS_QBO_TOKEN'
 const tokenCommand = (key: string) => `[Environment]::SetEnvironmentVariable("${tokenName}", "${key.replace(/[`"$]/g, '`$&')}", "User"); $env:${tokenName} = [Environment]::GetEnvironmentVariable("${tokenName}", "User")`
 const maskedKey = (key: string) => key.length > 9 ? `${key.slice(0, 4)}••••••${key.slice(-5)}` : '••••••'
@@ -111,8 +114,7 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
   }, [])
 
   const url = connection?.resource || ''
-  const clients = (connection?.clients || []).filter((item) => !item.name.toLowerCase().includes('antigravity'))
-  const client = clients.find((item) => item.id === selectedId)
+  const client = providers.find((item) => item.id === selectedId)
   const manual = client && url ? oauthCommands(client, url) : null
   const oauthPrompt = url
     ? `Connect to the FinOps MCP server at ${url} and name it finops-qbo. Use OAuth and attempt the connection. An initial HTTP 401 is the expected authorization challenge; follow the client's sign-in flow through FinOps, let me approve access there, then retry the connection.` : ''
@@ -197,7 +199,7 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
               <button type="button" aria-pressed={mode === 'api-key'} onClick={() => { setMode('api-key'); setCopied(null) }}>API key</button>
             </div>
           </div>
-          {workflow === 'traditional' && <McpClientPicker clients={clients} value={selectedId} onChange={(value) => { setSelectedId(value); setCopied(null) }} />}
+          {workflow === 'traditional' && <McpClientPicker clients={providers} value={selectedId} onChange={(value) => { setSelectedId(value); setCopied(null) }} />}
         </div>
         {workflow === 'agentic' ? <>
           <div className="mcp-connect-primary">

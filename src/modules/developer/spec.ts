@@ -7,6 +7,10 @@ export type DeveloperSpec = {
 // Keep Swagger's operation identity stable while the selected company changes.
 export const EXPLORER_COMPANY_ID = '00000000-0000-0000-0000-000000000000'
 
+export function operationUsesSelectedCompany(path: string): boolean {
+  return path.includes('{client_id}') || path.includes(EXPLORER_COMPANY_ID) || path === '/auth/connect'
+}
+
 export function selectedCompanyRequestUrl(url: string, companyId: string): string {
   if (!url.includes(EXPLORER_COMPANY_ID)) return url
   if (!companyId) throw new Error('Choose a company before testing this operation')
