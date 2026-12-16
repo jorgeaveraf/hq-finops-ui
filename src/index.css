@@ -44,6 +44,7 @@ body {
   outline-offset: 3px;
 }
 .access-view .email-address-input:focus-visible { outline: none; }
+.access-view .activity-search-input:focus-visible { outline: none; }
 .access-view button { min-height: 36px; }
 .access-view button.invitation-email-switch { min-height: 24px; }
 .access-view .key-modal-title:focus-visible { outline: none; }
@@ -70,6 +71,33 @@ body {
   .people-invite-suppressed:not(:focus-visible) { opacity: 0; pointer-events: none; }
   .icon-first-label { max-width: 0; margin-left: 0; opacity: 0; transition: max-width .2s ease, margin-left .2s ease, opacity .15s ease; }
   .icon-first-action:is(:hover, :focus-visible, [aria-expanded="true"]) > .icon-first-label { max-width: 14rem; margin-left: .5rem; opacity: 1; }
+}
+@media (max-width: 767px) {
+  .mcp-consent-client-name, .mcp-consent-user-email { overflow-wrap: anywhere; }
+  .mobile-app-nav { scrollbar-width: none; }
+  .mobile-app-nav::-webkit-scrollbar { display: none; }
+  .mobile-app-nav a { min-height: 44px; }
+  .account-access-nav a { display: inline-flex; min-height: 44px; align-items: center; padding-bottom: 0; }
+  .icon-first-action, .access-view .icon-first-action { min-width: 44px; min-height: 44px; }
+  .people-row-actions { opacity: 1; pointer-events: auto; }
+  .people-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .people-row > :first-child,
+  .people-row > :last-child { grid-column: 1 / -1; }
+  .people-row > :last-child { width: 100%; justify-content: space-between; }
+}
+@media (max-width: 400px) {
+  .access-person-step { min-width: 0; flex-direction: column; gap: 4px; padding: 7px 2px; font-size: 11px; line-height: 1.2; text-align: center; }
+  .access-person-step > span:last-child { max-width: 100%; overflow-wrap: anywhere; }
+  .client-list-sort-row { align-items: stretch; flex-direction: column; }
+  .client-list-sort-control { width: 100%; max-width: none; }
+  .client-list-sort-row > button { align-self: flex-end; }
+  .client-group-name { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  .client-group-count { display: inline-flex; min-width: 1.5rem; align-items: center; justify-content: center; padding: 2px 5px; border-radius: 5px; background: var(--theme-surface-hover, #edf3f7); }
+  .client-group-count-unit { display: none; }
+}
+@media (max-width: 1023px) {
+  .mcp-consent-details-toggle { display: flex; min-height: 44px; align-items: center; }
+  .mcp-consent-actions .icon-first-action { min-width: 44px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .icon-first-label { transition: none; }

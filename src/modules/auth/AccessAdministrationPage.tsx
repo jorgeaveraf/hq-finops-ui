@@ -55,7 +55,7 @@ export function AccessAdministrationPage() {
     return () => window.removeEventListener('pointermove', revealOnNextMovement)
   }, [suppressInviteHoverFor])
 
-  return <div className="access-view mx-auto max-w-6xl space-y-5">
+  return <div className="access-view space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex items-center gap-1"><h1 className="text-2xl font-semibold text-slate-900">People and access</h1><InfoTooltip label="About People and access" text="Manage other people's sign-in and access." /></div>
       <button type="button" aria-label="Add person" disabled={loading} onClick={() => { setError(null); setNotice(null); setAdding(true) }} className="icon-first-action rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white disabled:opacity-50"><Plus aria-hidden="true" className="h-4 w-4" /><span className="icon-first-label">Add person</span></button>

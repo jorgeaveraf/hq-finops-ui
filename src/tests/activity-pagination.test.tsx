@@ -38,16 +38,11 @@ it('shows the total and lets a person jump to a page without stepping through ea
   expect(requestedPages).toEqual([1, 2, 5])
 })
 
-it('refreshes QBO activity from the first page without losing the selected operation', async () => {
+it('refreshes QBO activity from the first page without losing the selected action', async () => {
   const requests: string[] = []
-  let actorRequests = 0
   let latest = false
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://localhost')
-    if (url.pathname.endsWith('/access/activity/actors')) {
-      actorRequests += 1
-      return Response.json([])
-    }
     requests.push(url.search)
     const page = Number(url.searchParams.get('page'))
     return Response.json({ items: [{ id: `event-${page}`, occurred_at: '2026-12-02T12:00:00Z', reference_id: null,
@@ -58,7 +53,8 @@ it('refreshes QBO activity from the first page without losing the selected opera
 
   render(<MemoryRouter initialEntries={['/access/activity?scope=qbo_transactions']}><ActivityPage /></MemoryRouter>)
   expect(await screen.findByText('updated old page 1')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
   fireEvent.click(screen.getByRole('option', { name: 'Updated' }))
   await waitFor(() => expect(requests.at(-1)).toContain('category=update'))
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -70,7 +66,7 @@ it('refreshes QBO activity from the first page without losing the selected opera
   expect(screen.getByRole('button', { name: 'QBO transactions' })).toHaveAttribute('aria-pressed', 'true')
   expect(requests.at(-1)).toContain('scope=qbo_transactions&page=1&category=update')
   expect(screen.getByRole('textbox', { name: 'Go to page' })).toHaveValue('1')
-  await waitFor(() => expect(actorRequests).toBeGreaterThan(1))
+  expect(requests.filter((query) => query.includes('scope=qbo_transactions&page=1&category=update'))).toHaveLength(2)
 })
 
 it('keeps the previous activity visible if a refresh fails and allows retry', async () => {

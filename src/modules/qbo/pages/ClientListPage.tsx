@@ -375,8 +375,8 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
                 </div>}
               </div>
             </div>
-            <div className="flex items-end justify-between gap-2 sm:justify-end sm:gap-5">
-              <div className="min-w-0 max-w-52 flex-1 sm:flex-none sm:w-52">
+            <div className="client-list-sort-row flex items-end justify-between gap-2 sm:justify-end sm:gap-5">
+              <div className="client-list-sort-control min-w-0 max-w-52 flex-1 sm:flex-none sm:w-52">
                 <FilterDropdown
                   label="Sort by"
                   placeholder="Client name A–Z"
@@ -458,8 +458,8 @@ function ClientGroup({ group, filtered, collapsed, onToggle, returnState, canAdd
           className="group flex min-h-14 w-full min-w-0 items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-100 focus-visible:relative focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal"
         >
           <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${collapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
-          <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${group.key === UNASSIGNED_FILTER ? 'text-slate-600' : 'text-slate-900 group-hover:text-hq-teal'}`}>{group.label}</span>
-          <span className="shrink-0 text-xs font-medium text-slate-500">{displayedCount} {displayedCount === 1 ? 'entity' : 'entities'}</span>
+          <span className={`client-group-name min-w-0 flex-1 truncate text-sm font-semibold ${group.key === UNASSIGNED_FILTER ? 'text-slate-600' : 'text-slate-900 group-hover:text-hq-teal'}`}>{group.label}</span>
+          <span className="client-group-count shrink-0 text-xs font-medium text-slate-500">{displayedCount} <span className="client-group-count-unit">{displayedCount === 1 ? 'entity' : 'entities'}</span></span>
         </button>
       </h3>
         {canManageActions && (canDelete || group.total > 0 && destinations.length > 0) && <ClientGroupManager group={group.key} label={group.label} entityCount={group.total} canDelete={canDelete} destinations={destinations} onComplete={onComplete} />}

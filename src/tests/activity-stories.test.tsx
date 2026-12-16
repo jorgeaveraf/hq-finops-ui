@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ActivityPage } from '../modules/activity/ActivityPage'
-import { ActivityPersonFilter } from '../modules/activity/ActivityPersonFilter'
 import { ActivityDateFilter } from '../modules/activity/ActivityDateFilter'
 import { MemoryRouter, NavLink, Route, Routes } from 'react-router-dom'
 
@@ -13,57 +12,21 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = originalClose
 })
 
-it('keeps a long person list scrollable and lets the last email be selected', () => {
-  const onChange = vi.fn()
-  const actors = Array.from({ length: 40 }, (_, index) => ({ email: `person${String(index).padStart(2, '0')}@example.test`, deleted: false }))
-  render(<ActivityPersonFilter value="" actors={actors} onChange={onChange} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  expect(screen.getAllByRole('button').map((button) => button.textContent)).not.toContain('person00@example.test')
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'pe' } })
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'per' } })
-  const suggestions = screen.getByLabelText('Email suggestions')
-  expect(suggestions).toHaveClass('max-h-44', 'overflow-y-auto')
-  expect(within(suggestions).getAllByRole('button')).toHaveLength(40)
-  fireEvent.click(within(suggestions).getByRole('button', { name: 'person39@example.test' }))
-  expect(onChange).toHaveBeenCalledWith('person39@example.test')
-})
-
-it('shows email suggestions from the third character and hides them when search is shortened', () => {
-  render(<ActivityPersonFilter value="" actors={[{ email: 'fna@example.test', deleted: false }]} onChange={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  const search = screen.getByRole('searchbox', { name: 'Search by email' })
-  fireEvent.change(search, { target: { value: 'fn' } })
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-  fireEvent.change(search, { target: { value: 'fna' } })
-  expect(screen.getByRole('button', { name: 'fna@example.test' })).toBeInTheDocument()
-  fireEvent.change(search, { target: { value: 'fn' } })
-  expect(screen.queryByLabelText('Email suggestions')).not.toBeInTheDocument()
-})
-
-it('shows a deleted account only when it has activity in the selected view', async () => {
+it('searches activity by words and resets the search when changing scope', async () => {
   const requests: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input)
     requests.push(url)
-    if (url.includes('/access/activity/actors?')) return Response.json(url.includes('scope=completed')
-      ? [{ email: 'former@example.test', deleted: true }, { email: 'current@example.test', deleted: false }]
-      : [{ email: 'current@example.test', deleted: false }])
     return Response.json({ items: [], next_cursor: null, total_count: 0 })
   })
   render(<MemoryRouter><ActivityPage /></MemoryRouter>)
   await screen.findByText('No activity found')
   expect(screen.getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true')
-  await waitFor(() => expect(requests.some((url) => url.includes('/access/activity/actors?scope=completed&detailed=true'))).toBe(true))
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search by email' }), { target: { value: 'former' } })
-  expect(await screen.findByRole('button', { name: 'former@example.test Deleted account' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'invoice jorge' } })
+  await waitFor(() => expect(requests.some((url) => url.includes('search=invoice+jorge'))).toBe(true))
   fireEvent.click(screen.getByRole('button', { name: 'QBO transactions' }))
-  await waitFor(() => expect(requests.some((url) => url.includes('/access/activity/actors?scope=qbo_transactions&detailed=true'))).toBe(true))
-  fireEvent.click(screen.getByRole('button', { name: 'Person Everyone' }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'former@example.test Deleted account' })).not.toBeInTheDocument())
+  await waitFor(() => expect(requests.some((url) => url.includes('scope=qbo_transactions&page=1') && !url.includes('search='))).toBe(true))
+  expect(screen.getByRole('searchbox', { name: 'Search activity' })).toHaveValue('')
 })
 
 it('returns to All activity when Activity navigation is clicked from QBO transactions', async () => {
@@ -121,13 +84,13 @@ it('presents completed events without a redundant status label', async () => {
   expect(screen.getByRole('tooltip')).not.toHaveTextContent('30 days')
   expect(events[0]).toHaveTextContent('jorge.vera@headquarters.co granted fna@headquarters.co permission to edit entities')
   expect(events[1]).toHaveTextContent('Jorge Vera revoked their own permission to delete entities')
-  expect(events[1]).not.toHaveTextContent('Completed')
+  expect(events[1].querySelector('time')?.parentElement).not.toHaveTextContent('Completed')
   expect(events[1].querySelector('.text-rose-800')).toBeNull()
   expect(events[2]).toHaveTextContent("Jorge Vera changed Fiona Alvarez's role to Operator")
   expect(history).not.toHaveTextContent('Not permitted')
 })
 
-it('does not offer Read as an Activity operation', async () => {
+it('moves Action into advanced search and offers Viewed separately from Other', async () => {
   const requests: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input)
@@ -137,14 +100,63 @@ it('does not offer Read as an Activity operation', async () => {
   })
   render(<MemoryRouter><ActivityPage /></MemoryRouter>)
   await screen.findByText('No activity found')
-  fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
-  expect(screen.queryByRole('option', { name: 'Read' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Operation / })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
+  expect(screen.getByRole('option', { name: 'Viewed' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('option', { name: 'Updated' }))
-  expect(screen.queryByRole('button', { name: 'Clear operation' })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
-  fireEvent.click(screen.getByRole('option', { name: 'Any operation' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
+  fireEvent.click(screen.getByRole('option', { name: 'Any action' }))
   await waitFor(() => expect(requests.at(-1)).not.toContain('category='))
   expect(requests.at(-1)).toContain('scope=completed&page=1')
+})
+
+it('combines advanced filters with keyword, retains them when collapsed, and clears them', async () => {
+  const requests: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    requests.push(String(input))
+    return Response.json({ items: [], next_cursor: null, total_count: 0 })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  await screen.findByText('No activity found')
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'invoice' } })
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
+  fireEvent.click(screen.getByRole('option', { name: 'Viewed' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Source / }))
+  fireEvent.click(screen.getByRole('option', { name: 'MCP' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Result / }))
+  fireEvent.click(screen.getByRole('option', { name: 'Failed' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Actor' }), { target: { value: 'Jorge' } })
+  await waitFor(() => expect(requests.some((url) => url.includes('search=invoice') && url.includes('category=read') && url.includes('source=mcp') && url.includes('status=failed') && url.includes('actor_query=Jorge'))).toBe(true))
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  expect(screen.getByLabelText('Active advanced filters')).toHaveTextContent('Actor: Jorge')
+  expect(screen.getByLabelText('Active advanced filters')).toHaveTextContent('Action: Viewed')
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await waitFor(() => expect(requests.at(-1)).not.toContain('actor_query='))
+  expect(requests.at(-1)).not.toContain('category=')
+  expect(screen.getByRole('searchbox', { name: 'Search activity' })).toHaveValue('')
+})
+
+it('keeps the Activity error steady while a changed filter is pending', async () => {
+  let resolveRetry: ((response: Response) => void) | undefined
+  let requests = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    requests += 1
+    if (requests === 1) return Response.json({ message: 'Invalid Activity filters' }, { status: 400 })
+    return new Promise<Response>((resolve) => { resolveRetry = resolve })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  await screen.findByRole('alert')
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'invoice' } })
+  await waitFor(() => expect(requests).toBe(2))
+  expect(screen.getByRole('alert')).toHaveTextContent('Invalid Activity filters')
+  expect(screen.getByText('Activity unavailable')).toBeInTheDocument()
+  expect(screen.queryByText('Updating…')).not.toBeInTheDocument()
+  expect(screen.queryByText('Loading activity…')).not.toBeInTheDocument()
+  resolveRetry?.(Response.json({ items: [], next_cursor: null, total_count: 0 }))
+  await screen.findByText('No activity found')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('can clear a date filter with Any time', async () => {
@@ -186,6 +198,51 @@ it('shows the QuickBooks record and a concise audit detail', async () => {
   expect(event).toHaveTextContent('API keytest 2')
   expect(event).toHaveTextContent('Support referencereq-vendor')
   expect(within(event).getByRole('button', { name: 'Copy support reference' })).toBeInTheDocument()
+})
+
+it('keeps the row concise and shows consistent details for an MCP event without a support reference', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (String(input).includes('/access/activity/actors?')) return Response.json([])
+    return Response.json({ items: [{
+      id: 'targets', occurred_at: '2026-12-14T16:49:00Z', reference_id: null,
+      actor: 'jorge@example.test', actor_name: 'Jorge Vera', key_name: null,
+      channel: 'mcp', operation: 'qbo.targets.list', client_name: null,
+      target_name: null, environment: 'sandbox',
+      method: 'GET', path: '/qbo/accessible-clients', http_status: 200,
+      action: 'Viewed accessible QuickBooks entities', category: 'read', status: 'completed',
+    }], next_cursor: null, total_count: 1 })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  const event = await screen.findByRole('article')
+  expect(event).toHaveTextContent('Jorge Vera viewed accessible QuickBooks entities')
+  expect(event).toHaveTextContent('MCP')
+  expect(event.querySelector('time')?.parentElement).not.toHaveTextContent('Sandbox')
+  expect(event.querySelector('time')?.parentElement).not.toHaveTextContent('Completed')
+  fireEvent.click(within(event).getByText('Details'))
+  expect(event).toHaveTextContent('ResultCompleted')
+  expect(event).toHaveTextContent('Operationqbo.targets.list')
+  expect(event).toHaveTextContent('RequestGET /qbo/accessible-clients')
+  expect(event).toHaveTextContent('EnvironmentSandbox')
+})
+
+it('identifies a denied FinOps explorer read in Activity', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (String(input).includes('/access/activity/actors?')) return Response.json([])
+    return Response.json({ items: [{
+      id: 'finops-read', occurred_at: '2026-12-11T15:31:02Z', reference_id: 'req-finops',
+      actor: 'Unidentified actor', key_name: 'Unidentified API key', client_name: null,
+      target_name: null, environment: 'sandbox', channel: 'finops',
+      method: 'GET', path: '/clients', http_status: 401,
+      action: 'Tried to view entity list', category: 'read', status: 'denied',
+    }], next_cursor: null, total_count: 1 })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  const event = await screen.findByRole('article')
+  expect(event).toHaveTextContent('FinOps explorer')
+  fireEvent.click(within(event).getByText('Details'))
+  expect(event).toHaveTextContent('GET /clients')
+  expect(event).toHaveTextContent('ChannelFinOps explorer')
+  expect(event).toHaveTextContent('HTTP status401')
 })
 
 it('shows concrete permission changes in an access event', async () => {
