@@ -162,9 +162,7 @@
 
 /* A quiet execution context and a continuous, single-column reference. */
 .developer-sticky-header {
-  position: sticky;
-  top: 0;
-  z-index: 30;
+  position: static;
   margin-top: -24px;
   padding: 24px 0 8px;
   background: var(--theme-page, #f5f7fb);
@@ -342,8 +340,8 @@
 }
 .api-media-type-options button:hover, .api-media-type-options button[aria-selected='true'] { background: var(--theme-surface-hover, #edf3f7); }
 
-.api-date-control { display: flex; align-items: center; gap: 8px; max-width: 360px; }
-.api-date-control > :first-child { min-width: 0; flex: 1; }
+.api-date-control { max-width: 360px; }
+.api-date-control > input { width: 100%; }
 .api-console-engine .swagger-ui .opblock-body :is(h4,h5) { color: var(--theme-text-secondary, #52667a) !important; }
 :root[data-theme='dark'] .api-console-engine .swagger-ui .opblock-body :is(h4,h5) { color: var(--theme-text-secondary, #c5d5e3) !important; }
 
@@ -366,15 +364,20 @@
 }
 .api-console-engine .swagger-ui select:focus-visible { outline: 2px solid var(--theme-accent, #148c8b); outline-offset: 2px; }
 
-.api-console-engine .swagger-ui .api-date-trigger { display: inline-flex; flex: 0 0 38px; width: 38px; height: 38px; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--theme-border, #cbd5e1); border-radius: 8px; background: var(--theme-surface, #fff); color: var(--theme-text-secondary, #52667a); cursor: pointer; }
-.api-console-engine .swagger-ui .api-date-trigger:hover,.api-console-engine .swagger-ui .api-date-trigger[aria-expanded='true'] { border-color: var(--theme-accent, #148c8b); color: var(--theme-accent, #148c8b); background: var(--theme-surface-hover, #edf3f7); }
-.api-console-engine .swagger-ui .api-date-trigger:focus-visible { outline: 2px solid var(--theme-accent, #148c8b); outline-offset: 2px; }
+.api-console-engine .swagger-ui .api-date-control > input { cursor: text; }
 .api-calendar { position: fixed; z-index: 1000; width: 300px; overflow-y: auto; padding: 14px; border: 1px solid var(--theme-border, #cbd5e1); border-radius: 12px; background: var(--theme-surface, #fff); color: var(--theme-text, #172b3b); box-shadow: 0 14px 34px rgb(7 23 34 / 22%); font: 13px/1.45 'Inter', system-ui, sans-serif; }
 .api-calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .api-calendar-heading strong { font-size: 14px; font-weight: 650; }
+.api-calendar-month-year { display: flex; align-items: center; gap: 8px; }
+.api-calendar-month-year .api-media-type-control:first-child { width: 118px; }
+.api-calendar-month-year .api-media-type-control:last-child { width: 78px; }
+.api-calendar-month-year .api-media-type-control > button {
+  min-height: 32px; padding: 5px 8px; border-color: var(--theme-border, #cbd5e1);
+  background: var(--theme-surface-soft, #f5f8fa); color: var(--theme-text, #172b3b);
+}
 .api-calendar-heading > div { display: flex; gap: 4px; }
 .api-calendar :is(button,input) { color: inherit; font: inherit; }
-.api-calendar-heading button { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 7px; }
+.api-calendar-heading > div:last-child > button { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 7px; }
 .api-calendar-heading button:hover,.api-calendar-grid button:hover { background: var(--theme-surface-hover, #edf3f7); }
 .api-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
 .api-calendar-weekday { padding: 5px 0; color: var(--theme-text-secondary, #52667a); font-size: 11px; font-weight: 650; }
@@ -510,11 +513,48 @@
 .api-console-engine .parameters-container:has(> .opblock-description-wrapper:only-child) { display: none; }
 .api-console-engine .opblock-section:has(> .parameters-container > .opblock-description-wrapper:only-child)
   > .opblock-section-header .tab-header:not(:has(.tab-item:nth-child(2))) { display: none; }
+.api-console-engine .swagger-ui .opblock-section-header .try-out { margin-left: auto; }
 .api-console-engine .opblock-section:has(> .parameters-container > .opblock-description-wrapper:only-child)
   > .opblock-section-header:not(:has(.try-out, .tab-item:nth-child(2))) { display: none; }
 .api-console-engine .swagger-ui .opblock .opblock-section-header { min-height: 0; padding: 8px 0 !important; }
+.api-console-engine .swagger-ui .opblock.is-open:has(.try-out) { position: relative; }
+.api-console-engine .swagger-ui .opblock.is-open .opblock-summary-control { padding-right: 150px; }
+.api-console-engine .swagger-ui .opblock.is-open .try-out {
+  position: absolute; z-index: 2; top: 14px; right: 88px; margin: 0;
+}
+@media (max-width: 640px) {
+  .api-console-engine .swagger-ui .opblock-summary-control,
+  .api-console-engine .swagger-ui .opblock.is-open .opblock-summary-control { flex-wrap: wrap; padding-right: 48px; }
+  .api-console-engine .swagger-ui .opblock-summary-path-description-wrapper { flex: 0 0 100%; max-width: 100%; }
+  .api-console-engine .swagger-ui .opblock.is-open .try-out { top: 10px; right: 88px; }
+}
+.api-console-engine .opblock-section:has(> .parameters-container > .opblock-description-wrapper:only-child)
+  > .opblock-section-header:has(.try-out):not(:has(.tab-item:nth-child(2))) { display: contents; }
 .api-console-engine .swagger-ui .opblock .opblock-description-wrapper,
 .api-console-engine .swagger-ui .opblock .responses-inner { margin: 0; padding: 8px 0 !important; }
+.api-console-engine .swagger-ui .model-example .highlight-code:not(:has(.copy-to-clipboard, .download-contents)) { display: block; }
+.api-console-engine .swagger-ui .model-example .example { min-height: 0; }
+.api-console-engine .swagger-ui .model-example .highlight-code:not(:has(.copy-to-clipboard, .download-contents)) > pre {
+  min-height: 0; margin: 0 !important; padding: 8px 12px !important;
+}
+.api-console-engine .swagger-ui .opblock:not(.is-open) { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div:has(> h5 + .highlight-code) { position: relative; }
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > h5:has(+ .highlight-code) {
+  display: flex; align-items: center; min-height: 36px; margin: 0;
+}
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code:has(.copy-to-clipboard, .download-contents) {
+  display: block; position: static; min-width: 0;
+}
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code > pre {
+  display: block; width: 100%; min-width: 0; margin: 4px 0 0 !important;
+}
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code .copy-to-clipboard,
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code .download-contents {
+  position: absolute !important; top: 0; width: 32px; height: 32px; border-radius: 7px;
+}
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code .copy-to-clipboard { right: 40px; }
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code .download-contents { right: 0; }
+.api-console-engine .swagger-ui .live-responses-table .response-col_description > div > .highlight-code .copy-to-clipboard button { width: 30px; height: 30px; }
 .api-console-engine .opblock-description-wrapper > p:only-child { margin: 0; }
 .api-console-engine .swagger-ui .opblock .table-container { padding: 6px 0; }
 .api-console-engine .swagger-ui .opblock .execute-wrapper,

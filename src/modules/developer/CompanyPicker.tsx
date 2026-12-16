@@ -3,13 +3,15 @@ import { Check, ChevronDown, LoaderCircle, LockKeyhole } from 'lucide-react'
 
 type CompanyOption = { value: string; label: string }
 
-export function CompanyPicker({ value, options, onChange, onOpen, loading = false, error = false, disabled = false, disabledMessage = 'Enter an API key first' }: {
+export function CompanyPicker({ value, options, onChange, onOpen, loading = false, error = false, requiredError = false, errorMessageId, disabled = false, disabledMessage = 'Enter an API key first' }: {
   value: string
   options: CompanyOption[]
   onChange: (value: string) => void
   onOpen?: () => void
   loading?: boolean
   error?: boolean
+  requiredError?: boolean
+  errorMessageId?: string
   disabled?: boolean
   disabledMessage?: string
 }) {
@@ -57,9 +59,10 @@ export function CompanyPicker({ value, options, onChange, onOpen, loading = fals
   }}>
     <span id={`${id}-label`} className="label mb-1.5 block">Company</span>
     <button ref={triggerRef} type="button" disabled={disabled} aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="listbox"
-      aria-expanded={expanded} aria-controls={expanded ? `${id}-options` : undefined}
+      aria-expanded={expanded} aria-controls={expanded ? `${id}-options` : undefined} aria-invalid={requiredError || undefined}
+      aria-describedby={requiredError ? errorMessageId : undefined}
       onClick={() => { setQuery(''); if (!expanded) onOpen?.(); setOpen((current) => !current) }}
-      className={`input-base flex min-h-11 w-full items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-hq-teal/30 ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70' : 'hover:border-slate-300'}`}>
+      className={`input-base flex min-h-11 w-full items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-hq-teal/30 ${requiredError ? '!border-rose-500 focus-visible:!ring-rose-500/30' : ''} ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70' : 'hover:border-slate-300'}`}>
       <span id={`${id}-value`} className={`truncate ${selected ? 'text-slate-900' : 'text-slate-500'}`}>{disabled ? disabledMessage : selected?.label ?? 'Choose a company'}</span>
       {disabled ? <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
         : <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />}
