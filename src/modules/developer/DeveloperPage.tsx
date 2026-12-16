@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, LoaderCircle, PlugZap, Search, X } from 'lucide-react'
 import 'swagger-ui-react/swagger-ui.css'
@@ -13,7 +13,7 @@ import { CompanyPicker } from './CompanyPicker'
 import { McpConnectDialog } from './McpConnectDialog'
 import { explorerSwaggerControls } from './ExplorerSwaggerControls'
 import { createOperationResolutionPlugin } from './operationResolution'
-import { applyDeveloperOAuthSelection, applyDeveloperSelection, EXPLORER_COMPANY_ID, selectedCompanyRequestUrl, selectedCompanySpec } from './spec'
+import { applyDeveloperOAuthSelection, applyDeveloperSelection, EXPLORER_COMPANY_ID, operationUsesSelectedCompany, selectedCompanyRequestUrl, selectedCompanySpec } from './spec'
 import type { DeveloperSpec } from './spec'
 
 function OperationsLoading({ message = 'Loading operations…' }: { message?: string }) {
@@ -45,8 +45,9 @@ const disclosurePlugin = () => ({ wrapComponents: {
 } })
 
 type SwaggerLayout = { layoutActions: { show: (key: string[], shown: boolean) => void } }
+const ExecutionSlotContext = createContext<{ host: HTMLElement | null; setHost: (host: HTMLElement | null) => void } | null>(null)
 
-function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, companyId, toolbarHost, onRequireCompany }: {
+function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, companyId, toolbarHost, onRequireCompany, onUseGlobalOperation }: {
   spec: DeveloperSpec
   executableSpec: DeveloperSpec | null
   intercept: (request: Record<string, unknown>) => Record<string, unknown>
@@ -55,6 +56,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
   companyId: string
   toolbarHost: HTMLElement | null
   onRequireCompany: () => void
+  onUseGlobalOperation: () => void
 }) {
   const [query, setQuery] = useState('')
   const systemRef = useRef<SwaggerLayout | null>(null)
@@ -95,8 +97,10 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
         const path = operation.get('path')
         const method = operation.get('method')
         const access = useSyncExternalStore(permissionStore.subscribe, permissionStore.getSnapshot)
-        return <Original {...props} operation={operation.set('allowTryItOut',
-          access.needsCompany || (access.canExecute && Boolean(access.executablePaths?.[path]?.[method])))} />
+        const [host, setHost] = useState<HTMLElement | null>(null)
+        return <ExecutionSlotContext.Provider value={{ host, setHost }}><Original {...props} operation={operation.set('allowTryItOut',
+          (access.needsCompany && operationUsesSelectedCompany(path)) ||
+          (access.canExecute && Boolean(access.executablePaths?.[path]?.[method])))} /></ExecutionSlotContext.Provider>
       },
   } }), [permissionStore])
   const [companyStore] = useState(() => {
@@ -112,14 +116,39 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
   const companyPathPlugin = useMemo(() => () => ({ wrapComponents: {
     OperationSummary: (Original: ComponentType<Record<string, unknown>>) =>
       function SelectedCompanySummary(props: Record<string, unknown>) {
+        const executionSlot = useContext(ExecutionSlotContext)
         const selected = useSyncExternalStore(companyStore.subscribe, companyStore.getSnapshot)
         const specPath = props.specPath as { get: (index: number) => string; set: (index: number, value: string) => unknown }
-        const operationProps = props.operationProps as { get: (key: string) => string; set: (key: string, value: string) => unknown }
+        const operationProps = props.operationProps as { get: (key: string) => unknown; set: (key: string, value: string) => unknown }
+        const path = operationProps.get('path') as string
+        const usesCompany = operationUsesSelectedCompany(path)
+        const operation = operationProps.get('op') as { get: (key: string) => unknown; size?: number } | undefined
+        const parameters = operation?.get('parameters') as { size?: number; toArray?: () => Array<{ get: (key: string) => unknown }> } | undefined
+        const hasRequestBody = Boolean(operation?.get('requestBody'))
+        const noParameters = Boolean(operation?.size) && !parameters?.size && !hasRequestBody
+        const optionalFilters = Boolean(parameters?.size) && !hasRequestBody &&
+          parameters?.toArray?.().every((parameter) => parameter.get('required') !== true)
         const display = (path: string) => path.replaceAll(EXPLORER_COMPANY_ID, selected || '{client_id}')
-        return <Original {...props} specPath={specPath.set(1, display(specPath.get(1)))}
-          operationProps={operationProps.set('path', display(operationProps.get('path')))} />
+        return <><Original {...props} specPath={specPath.set(1, display(specPath.get(1)))}
+          operationProps={operationProps.set('path', display(path))} />
+          {Boolean(props.isShown) && <div className="api-operation-context" data-finops-company-scope={usesCompany ? 'selected' : 'access'}>
+            <div className="api-operation-copy"><span>{usesCompany ? 'Uses the company selected above' : 'Does not use the selected company'}</span>
+              {noParameters && <span>No parameters to enter.</span>}
+              {optionalFilters && <span>All filters are optional; use the defaults or adjust them.</span>}</div>
+            <div className="api-operation-actions" ref={executionSlot?.setHost} />
+          </div>}</>
       },
   } }), [companyStore])
+  const executionPlacementPlugin = useMemo(() => () => ({ wrapComponents: {
+    execute: (Original: ComponentType<Record<string, unknown>>) => function TopExecute(props: Record<string, unknown>) {
+      const slot = useContext(ExecutionSlotContext)
+      return slot?.host ? createPortal(<Original {...props} />, slot.host) : null
+    },
+    clear: (Original: ComponentType<Record<string, unknown>>) => function TopClear(props: Record<string, unknown>) {
+      const slot = useContext(ExecutionSlotContext)
+      return slot?.host ? createPortal(<Original {...props} />, slot.host) : null
+    },
+  } }), [])
   const responsePathPlugin = useMemo(() => () => ({ wrapComponents: {
     liveResponse: (Original: ComponentType<Record<string, unknown>>) =>
       function SelectedCompanyResponse(props: Record<string, unknown>) {
@@ -135,8 +164,8 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
         return <Original {...props} specSelectors={{ ...selectors, requestFor: displayRequestFor }} />
       },
   } }), [])
-  const plugins = useMemo(() => [disclosurePlugin, expansionPlugin, operationResolutionPlugin, permissionPlugin, companyPathPlugin, responsePathPlugin, explorerSwaggerControls],
-    [expansionPlugin, operationResolutionPlugin, permissionPlugin, companyPathPlugin, responsePathPlugin])
+  const plugins = useMemo(() => [disclosurePlugin, expansionPlugin, operationResolutionPlugin, permissionPlugin, companyPathPlugin, executionPlacementPlugin, responsePathPlugin, explorerSwaggerControls],
+    [expansionPlugin, operationResolutionPlugin, permissionPlugin, companyPathPlugin, executionPlacementPlugin, responsePathPlugin])
   const onSwaggerComplete = useCallback((system: unknown) => { systemRef.current = system as SwaggerLayout }, [])
   const setAllExpanded = (shown: boolean) => {
     if (!engineActive) {
@@ -183,7 +212,12 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
           setActivatedMode(mode)
         }}>{tag.toLowerCase() === 'qbo' ? 'QBO' : tag}<ChevronDown size={17} aria-hidden="true" /></button>)}</div>
       {engineActive && <div className="finops-swagger api-console-engine" onClickCapture={(event) => {
-        if (companyId || !(event.target as HTMLElement).closest('.try-out__btn:not(.cancel)')) return
+        const tryOut = (event.target as HTMLElement).closest('.try-out__btn:not(.cancel)')
+        if (companyId || !tryOut) return
+        if (!tryOut.closest('.opblock')?.querySelector('[data-finops-company-scope="selected"]')) {
+          onUseGlobalOperation()
+          return
+        }
         event.preventDefault()
         event.stopPropagation()
         onRequireCompany()
@@ -359,7 +393,7 @@ export function DeveloperPage() {
         className={`mt-2.5 min-h-4 text-xs ${companyRequired && !companyId ? 'text-right font-medium text-rose-600' : 'text-slate-500'}`}>
         {companyRequired && !companyId ? 'Choose a company before trying this operation.' : mode === 'oauth'
           ? 'Browse all operations. Testing follows your FinOps permissions.'
-          : 'Browse all operations. Add a key and company to test permitted requests.'}</p>
+          : 'Browse all operations. Add a key to test permitted requests; some require a company.'}</p>
       </section>
       <div ref={setToolbarHost} />
     </div>
@@ -380,7 +414,8 @@ export function DeveloperPage() {
           companyFieldRef.current?.querySelector('button')?.focus({ preventScroll: true })
         })
       }}
-      canExecute={Boolean(schema && validatedCompanyId === companyId && (mode === 'oauth' || companyId) && !loading && !referenceLoading)} />}
+      onUseGlobalOperation={() => setCompanyRequired(false)}
+      canExecute={Boolean(schema && validatedCompanyId === companyId && (mode === 'oauth' || keyVerified) && !loading && !referenceLoading)} />}
     {showMcpConnect && <McpConnectDialog onClose={() => setShowMcpConnect(false)} />}
   </section>
 }
