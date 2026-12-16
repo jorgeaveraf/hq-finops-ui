@@ -170,13 +170,21 @@ export function AppLayout() {
 
   useEffect(() => {
     const nav = mobileNavRef.current
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!nav?.clientWidth || !active) return
-    const itemBounds = active.getBoundingClientRect()
-    const navBounds = nav.getBoundingClientRect()
-    if (itemBounds.left < navBounds.left || itemBounds.right > navBounds.right) {
-      nav.scrollLeft += itemBounds.left - navBounds.left - 12
+    if (!nav) return
+    const revealActive = () => {
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      if (!nav.clientWidth || !active) return
+      const itemBounds = active.getBoundingClientRect()
+      const navBounds = nav.getBoundingClientRect()
+      if (itemBounds.left < navBounds.left || itemBounds.right > navBounds.right) {
+        nav.scrollLeft += itemBounds.left - navBounds.left - 12
+      }
     }
+    revealActive()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(revealActive)
+    observer.observe(nav)
+    return () => observer.disconnect()
   }, [pathname, access])
 
   useEffect(() => {
@@ -232,7 +240,7 @@ export function AppLayout() {
           <div className="flex items-center gap-2 font-semibold text-slate-900"><img src={hqLogo} alt="HQ" className="h-9 w-9 rounded-full object-contain" />QBO Gateway</div>
           <AccountMenu compact mobile />
         </header>
-        <nav ref={mobileNavRef} aria-label="Mobile navigation" className="mobile-app-nav flex w-full gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
+        <nav ref={mobileNavRef} aria-label="Mobile navigation" className="mobile-app-nav sticky top-0 z-30 flex w-full gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
           {items.map((item) => {
             const Icon = item.icon
             return <NavLink key={item.to} to={item.to} className={({ isActive }) => [

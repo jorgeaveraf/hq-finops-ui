@@ -1,8 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 
 type ImmutableValue = { get: (key: string) => unknown; size?: number; toArray?: () => string[]; valueSeq?: () => { some: (test: (value: ImmutableValue) => boolean) => boolean } }
 
@@ -15,9 +15,10 @@ type MediaTypeProps = {
   ariaControls?: string
   choices?: string[]
   disabled?: boolean
+  menuClassName?: string
 }
 
-function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId, ariaControls, choices, disabled }: MediaTypeProps) {
+function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId, ariaControls, choices, disabled, menuClassName }: MediaTypeProps) {
   const generatedId = useId()
   const id = controlId || generatedId
   const options = useMemo(() => choices ?? contentTypes?.toArray?.() ?? [], [choices, contentTypes])
@@ -37,19 +38,23 @@ function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId,
       const trigger = triggerRef.current?.getBoundingClientRect()
       if (!trigger) return
       const wanted = Math.min(options.length * 36 + 8, 240)
-      const available = window.innerHeight - trigger.bottom - 12
-      if (available < wanted && window.scrollY < document.documentElement.scrollHeight - window.innerHeight) {
-        window.scrollBy(0, Math.min(wanted - available + 8, document.documentElement.scrollHeight - window.innerHeight - window.scrollY))
-        return
-      }
-      setPosition({ left: trigger.left, top: trigger.bottom + 4, width: trigger.width,
-        maxHeight: Math.max(40, window.innerHeight - trigger.bottom - 12) })
+      const below = window.innerHeight - trigger.bottom - 12
+      const above = trigger.top - 12
+      const placeAbove = below < wanted && above > below
+      setPosition({ left: trigger.left, top: placeAbove ? Math.max(8, trigger.top - Math.min(wanted, above) - 4) : trigger.bottom + 4,
+        width: trigger.width, maxHeight: Math.max(40, placeAbove ? above : below) })
     }
     place()
     window.addEventListener('resize', place)
     document.addEventListener('scroll', place, true)
     return () => { window.removeEventListener('resize', place); document.removeEventListener('scroll', place, true) }
   }, [open, options.length])
+
+  useLayoutEffect(() => {
+    if (!open || !menuRef.current) return
+    const selectedIndex = options.indexOf(value || '')
+    if (selectedIndex >= 0) menuRef.current.scrollTop = Math.max(0, selectedIndex * 36 - 72)
+  }, [open, options, value])
 
   useEffect(() => {
     if (!open) return
@@ -75,7 +80,7 @@ function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId,
       }}>
       <span>{value || (choices ? 'Select a value' : options[0])}</span><ChevronDown size={14} aria-hidden="true" />
     </button>
-    {open && createPortal(<div ref={menuRef} id={`${id}-options`} className="api-media-type-options" role="listbox"
+    {open && createPortal(<div ref={menuRef} id={`${id}-options`} className={`api-media-type-options ${menuClassName || ''}`} role="listbox"
       aria-label={ariaLabel || 'Media type options'} style={{ position: 'fixed', visibility: position.width ? 'visible' : 'hidden', left: position.left, top: position.top,
         width: position.width, maxHeight: position.maxHeight }}>
       {options.map((option, index) => <button key={option} ref={(element) => { optionRefs.current[index] = element }}
@@ -104,8 +109,13 @@ function dateKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function CalendarPicker({ format, value, description, onChange }: { format: 'date' | 'date-time'; value: string; description?: string; onChange?: (value: string) => void }) {
-  const triggerRef = useRef<HTMLButtonElement>(null)
+const MONTH_NAMES = Array.from({ length: 12 }, (_, index) =>
+  new Intl.DateTimeFormat('en-US', { month: 'long' }).format(new Date(2026, index, 1)))
+const CALENDAR_YEARS = Array.from({ length: 201 }, (_, index) => String(1900 + index))
+
+function CalendarPicker({ format, value, description, onChange, input }: { format: 'date' | 'date-time'; value: string; description?: string; onChange?: (value: string) => void; input: ReactNode }) {
+  const triggerRef = useRef<HTMLDivElement>(null)
+  const suppressOpenRef = useRef(false)
   const popupRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(() => {
@@ -117,6 +127,11 @@ function CalendarPicker({ format, value, description, onChange }: { format: 'dat
   const [hour, setHour] = useState('00')
   const [minute, setMinute] = useState('00')
   const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 360 })
+  const focusInput = () => {
+    suppressOpenRef.current = true
+    triggerRef.current?.querySelector('input')?.focus()
+    queueMicrotask(() => { suppressOpenRef.current = false })
+  }
 
   const openPicker = () => {
     const local = format === 'date' ? value.slice(0, 10) : localDateTime(value)
@@ -147,45 +162,46 @@ function CalendarPicker({ format, value, description, onChange }: { format: 'dat
   useEffect(() => {
     if (!open) return
     const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.api-calendar-options')) return
       if (!triggerRef.current?.contains(event.target as Node) && !popupRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); triggerRef.current?.focus() }
+      if (event.target instanceof Element && event.target.closest('.api-calendar-options')) return
+      if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); focusInput() }
     }
     document.addEventListener('pointerdown', closeOutside)
     document.addEventListener('keydown', closeEscape, true)
     return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeEscape, true) }
   }, [open])
-  useEffect(() => {
-    if (!open) return
-    const frame = requestAnimationFrame(() => {
-      const day = Number(selected.slice(8, 10)) || 1
-      ;(popupRef.current?.querySelector<HTMLButtonElement>(`[data-day="${day}"]`) || popupRef.current?.querySelector<HTMLButtonElement>('[data-day]'))?.focus()
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [open, selected])
-
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
   const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay()
   const commit = (day: string) => {
-    if (format === 'date') { onChange?.(day); setOpen(false); triggerRef.current?.focus(); return }
+    if (format === 'date') { onChange?.(day); setOpen(false); focusInput(); return }
     setSelected(day)
   }
   const applyDateTime = () => {
     const parsed = new Date(`${selected}T${String(Math.min(23, Number(hour) || 0)).padStart(2, '0')}:${String(Math.min(59, Number(minute) || 0)).padStart(2, '0')}:00`)
     if (!Number.isNaN(parsed.getTime())) onChange?.(parsed.toISOString())
     setOpen(false)
-    triggerRef.current?.focus()
+    focusInput()
   }
   return <>
-    <button ref={triggerRef} type="button" className="api-date-trigger" aria-label={`Choose ${format === 'date' ? 'date' : 'date and time'} for ${description || 'parameter'}`}
-      title={`Choose ${format === 'date' ? 'date' : 'date and time'}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => open ? setOpen(false) : openPicker()}>
-      <CalendarDays size={17} aria-hidden="true" />
-    </button>
+    <div ref={triggerRef} className="api-date-control" onFocusCapture={(event) => {
+      if (event.target instanceof HTMLInputElement && !open && !suppressOpenRef.current) openPicker()
+    }} onClick={(event) => {
+      if (event.target instanceof HTMLInputElement && !open && !suppressOpenRef.current) openPicker()
+    }}>
+      {input}
+    </div>
     {open && createPortal(<div ref={popupRef} className="api-calendar" role="dialog" aria-label={`Choose ${format === 'date' ? 'date' : 'date and time'} for ${description || 'parameter'}`}
       style={{ left: position.left, top: position.top, maxHeight: position.maxHeight }}>
       <div className="api-calendar-heading">
-        <strong>{new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(month)}</strong>
+        <div className="api-calendar-month-year">
+          <MediaTypeControl choices={MONTH_NAMES} value={MONTH_NAMES[month.getMonth()]} ariaLabel="Month" menuClassName="api-calendar-options"
+            onChange={(next) => setMonth(new Date(month.getFullYear(), MONTH_NAMES.indexOf(next), 1))} />
+          <MediaTypeControl choices={CALENDAR_YEARS} value={String(month.getFullYear())} ariaLabel="Year" menuClassName="api-calendar-options"
+            onChange={(next) => setMonth(new Date(Number(next), month.getMonth(), 1))} />
+        </div>
         <div><button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft size={17} /></button>
           <button type="button" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight size={17} /></button></div>
       </div>
@@ -207,7 +223,7 @@ function CalendarPicker({ format, value, description, onChange }: { format: 'dat
         })}
       </div>
       {format === 'date-time' && <div className="api-calendar-time"><span>Time</span><input aria-label="Hour" inputMode="numeric" maxLength={2} value={hour} onChange={(event) => setHour(event.target.value.replace(/\D/g, '').slice(0, 2))} />:<input aria-label="Minute" inputMode="numeric" maxLength={2} value={minute} onChange={(event) => setMinute(event.target.value.replace(/\D/g, '').slice(0, 2))} /></div>}
-      <div className="api-calendar-actions"><button type="button" onClick={() => { onChange?.(''); setOpen(false); triggerRef.current?.focus() }}>Clear</button>
+      <div className="api-calendar-actions"><button type="button" onClick={() => { onChange?.(''); setOpen(false); focusInput() }}>Clear</button>
         {format === 'date-time' && <button type="button" className="is-primary" onClick={applyDateTime}>Apply</button>}
       </div>
     </div>, document.body)}
@@ -316,9 +332,8 @@ function ValidatedSchemaForm({ Original, props }: { Original: ComponentType<Reco
       props.onChange?.(next)
     }} />
   return <div className="api-validated-parameter">
-    {isDate ? <div className="api-date-control">{input}
-      {!props.disabled && <CalendarPicker format={format} value={value} description={props.description} onChange={(next) => { setTouched(true); props.onChange?.(next) }} />}
-    </div> : input}
+    {isDate && !props.disabled ? <CalendarPicker format={format} value={value} description={props.description} input={input}
+      onChange={(next) => { setTouched(true); props.onChange?.(next) }} /> : input}
     {error && <p className="api-parameter-error" id={errorId} role="alert">{error}</p>}
   </div>
 }

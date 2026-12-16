@@ -46,7 +46,7 @@ const disclosurePlugin = () => ({ wrapComponents: {
 
 type SwaggerLayout = { layoutActions: { show: (key: string[], shown: boolean) => void } }
 
-function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, companyId, toolbarHost }: {
+function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, companyId, toolbarHost, onRequireCompany }: {
   spec: DeveloperSpec
   executableSpec: DeveloperSpec | null
   intercept: (request: Record<string, unknown>) => Record<string, unknown>
@@ -54,6 +54,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
   mode: 'api-key' | 'oauth'
   companyId: string
   toolbarHost: HTMLElement | null
+  onRequireCompany: () => void
 }) {
   const [query, setQuery] = useState('')
   const systemRef = useRef<SwaggerLayout | null>(null)
@@ -78,7 +79,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
   const operationResolutionPlugin = useMemo(() => createOperationResolutionPlugin(() => sourceSpecRef.current), [])
   const executablePaths = executableSpec?.paths
   const [permissionStore] = useState(() => {
-    let snapshot = { canExecute, executablePaths }
+    let snapshot = { canExecute, executablePaths, needsCompany: !companyId && (mode === 'oauth' || Boolean(executableSpec)) }
     const listeners = new Set<() => void>()
     return {
       subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) },
@@ -86,7 +87,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
       set: (next: typeof snapshot) => { snapshot = next; listeners.forEach((listener) => listener()) },
     }
   })
-  useLayoutEffect(() => permissionStore.set({ canExecute, executablePaths }), [permissionStore, canExecute, executablePaths])
+  useLayoutEffect(() => permissionStore.set({ canExecute, executablePaths, needsCompany: !companyId && (mode === 'oauth' || Boolean(executableSpec)) }), [permissionStore, canExecute, executablePaths, companyId, mode, executableSpec])
   const permissionPlugin = useMemo(() => () => ({ wrapComponents: {
     operation: (Original: ComponentType<Record<string, unknown>>) =>
       function PermissionGatedOperation(props: Record<string, unknown>) {
@@ -95,7 +96,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
         const method = operation.get('method')
         const access = useSyncExternalStore(permissionStore.subscribe, permissionStore.getSnapshot)
         return <Original {...props} operation={operation.set('allowTryItOut',
-          access.canExecute && Boolean(access.executablePaths?.[path]?.[method]))} />
+          access.needsCompany || (access.canExecute && Boolean(access.executablePaths?.[path]?.[method])))} />
       },
   } }), [permissionStore])
   const [companyStore] = useState(() => {
@@ -160,7 +161,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
     Object.values(methods).flatMap((operation) => (operation.tags as string[] | undefined) || ['default'])))]
   const collapsedTagCount = visibleTags.filter((tag) =>
     !(expanded.current.get(JSON.stringify(['operations-tag', tag])) ?? Boolean(query.trim()))).length
-  const allExpanded = visibleTags.length > 0 && collapsedTagCount === 0
+  const anyExpanded = visibleTags.length > 0 && collapsedTagCount < visibleTags.length
   const engineActive = activatedMode === mode || Boolean(query.trim()) || collapsedTagCount < visibleTags.length
   const toolbar = <div className="api-console-toolbar">
       <div className="api-console-search-group"><div className="api-console-search"><Search size={17} aria-hidden="true" />
@@ -170,7 +171,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
       </div>{Boolean(query.trim()) && collapsedTagCount > 0 && <div className="api-console-search-hint" role="status">
         <span>Results are hidden in collapsed sections.</span>
       </div>}</div><div className="api-console-actions"><span role="status">{count} {count === 1 ? 'operation' : 'operations'}</span>
-        {count > 0 && <button type="button" onClick={() => setAllExpanded(!allExpanded)}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>}
+        {count > 0 && <button type="button" onClick={() => setAllExpanded(!anyExpanded)}>{anyExpanded ? 'Collapse all' : 'Expand all'}</button>}
       </div>
     </div>
   return <section className="api-console" aria-label="API operations">
@@ -181,7 +182,12 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
           expanded.current.set(JSON.stringify(['operations-tag', tag]), true)
           setActivatedMode(mode)
         }}>{tag.toLowerCase() === 'qbo' ? 'QBO' : tag}<ChevronDown size={17} aria-hidden="true" /></button>)}</div>
-      {engineActive && <div className="finops-swagger api-console-engine"><Suspense fallback={null}><StableSwaggerUI key={`${mode}:${Boolean(query.trim())}`} spec={filteredSpec} requestInterceptor={stableInterceptor}
+      {engineActive && <div className="finops-swagger api-console-engine" onClickCapture={(event) => {
+        if (companyId || !(event.target as HTMLElement).closest('.try-out__btn:not(.cancel)')) return
+        event.preventDefault()
+        event.stopPropagation()
+        onRequireCompany()
+      }}><Suspense fallback={null}><StableSwaggerUI key={`${mode}:${Boolean(query.trim())}`} spec={filteredSpec} requestInterceptor={stableInterceptor}
         onComplete={onSwaggerComplete} plugins={plugins} docExpansion={query.trim() ? 'list' : 'none'} filter={false} defaultModelsExpandDepth={-1} defaultModelExpandDepth={0}
         displayRequestDuration={true} supportedSubmitMethods={submitMethods[mode]} persistAuthorization={false}
         showMutatedRequest={false} requestSnippetsEnabled={false} withCredentials={true} {...{ validatorUrl: null }} /></Suspense></div>}</>}
@@ -201,6 +207,8 @@ export function DeveloperPage() {
   const [referenceLoading, setReferenceLoading] = useState(true)
   const [companyOptions, setCompanyOptions] = useState<Array<{ value: string; label: string }>>([])
   const [companyId, setCompanyId] = useState('')
+  const [companyRequired, setCompanyRequired] = useState(false)
+  const companyFieldRef = useRef<HTMLDivElement>(null)
   const [apiKey, setApiKey] = useState('')
   const [keyVerified, setKeyVerified] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -318,7 +326,7 @@ export function DeveloperPage() {
               aria-pressed={mode === option} onClick={() => {
                 if (option === mode) return
                 setMode(option); setSchema(null); setValidatedCompanyId(null); setKeyVerified(false); setError(null); setLoading(option === 'oauth' || Boolean(apiKey.trim()))
-                resetCompanies()
+                resetCompanies(); setCompanyRequired(false)
               }} className={`min-w-0 flex-1 rounded-[10px] px-2 py-1.5 text-xs font-semibold transition-colors ${mode === option
                 ? 'bg-hq-teal text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
               {option === 'api-key' ? 'API key' : 'OAuth'}
@@ -337,18 +345,21 @@ export function DeveloperPage() {
           </span>
           <input aria-label="API key for this view" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => {
             setApiKey(event.target.value); setSchema(null); setValidatedCompanyId(null); setKeyVerified(false); setError(null); setLoading(Boolean(event.target.value.trim()))
-            resetCompanies()
+            resetCompanies(); setCompanyRequired(false)
           }} placeholder="Add a key to run requests" aria-invalid={keyInvalid || undefined}
             className={`input-base mt-1.5 min-h-11 w-full focus:border-hq-teal focus:outline-none focus:ring-2 focus:ring-hq-teal/20 ${keyInvalid ? 'border-rose-400' : ''}`} />
         </label>}
-        <CompanyPicker value={companyId} options={companyOptions} loading={clientsLoading} error={clientsError}
+        <div ref={companyFieldRef} className="min-w-0"><CompanyPicker value={companyId} options={companyOptions} loading={clientsLoading} error={clientsError} requiredError={companyRequired && !companyId}
+          errorMessageId="developer-company-message"
           disabled={mode === 'api-key' && !keyVerified} disabledMessage={!apiKey.trim() ? 'Enter an API key first' : keyInvalid ? 'Enter a valid API key' : loading ? 'Checking API key…' : 'Verify API key first'} onOpen={loadCompanies} onChange={(value) => {
-          if (value !== companyId) { setCompanyId(value); setError(null); setLoading(true) }
-        }} />
+          if (value !== companyId) { setCompanyId(value); setCompanyRequired(false); setError(null); setLoading(true) }
+        }} /></div>
       </div>
-      <p className="mt-2.5 text-xs text-slate-500">{mode === 'oauth'
-        ? 'Browse all operations. Testing follows your FinOps permissions.'
-        : 'Browse all operations. Add a key and company to test permitted requests.'}</p>
+      <p id="developer-company-message" role={companyRequired && !companyId ? 'alert' : undefined}
+        className={`mt-2.5 min-h-4 text-xs ${companyRequired && !companyId ? 'text-right font-medium text-rose-600' : 'text-slate-500'}`}>
+        {companyRequired && !companyId ? 'Choose a company before trying this operation.' : mode === 'oauth'
+          ? 'Browse all operations. Testing follows your FinOps permissions.'
+          : 'Browse all operations. Add a key and company to test permitted requests.'}</p>
       </section>
       <div ref={setToolbarHost} />
     </div>
@@ -361,6 +372,14 @@ export function DeveloperPage() {
     {visibleSpec && operationCount > 0 && <SwaggerReference
       spec={visibleSpec} executableSpec={executableSpec} intercept={intercept} mode={mode} companyId={companyId}
       toolbarHost={toolbarHost}
+      onRequireCompany={() => {
+        setCompanyRequired(true)
+        loadCompanies()
+        requestAnimationFrame(() => {
+          companyFieldRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          companyFieldRef.current?.querySelector('button')?.focus({ preventScroll: true })
+        })
+      }}
       canExecute={Boolean(schema && validatedCompanyId === companyId && (mode === 'oauth' || companyId) && !loading && !referenceLoading)} />}
     {showMcpConnect && <McpConnectDialog onClose={() => setShowMcpConnect(false)} />}
   </section>
