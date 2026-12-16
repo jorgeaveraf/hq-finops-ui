@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Copy, Eye, EyeOff, LoaderCircle, Pencil, RotateCcw, X } from 'lucide-react'
 import { apiRequest } from '../../api/finopsApi'
@@ -47,7 +47,6 @@ function Editor({ id, label, value, onChange, prose = false }: { id: string; lab
 
 export function McpConnectDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLElement>(null)
-  const [pinnedTop, setPinnedTop] = useState<number | null>(null)
   const onCloseRef = useRef(onClose)
   useEffect(() => { onCloseRef.current = onClose }, [onClose])
   const [connection, setConnection] = useState<Connection | null>(null)
@@ -122,14 +121,6 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
   const prompt = mode === 'oauth' ? oauthPrompt : apiKeyPrompt
   const codexAddWithKey = `codex mcp add finops-qbo --url ${url} --bearer-token-env-var ${tokenName}`
   const claudeAddWithKey = `claude mcp add --transport http --scope user finops-qbo ${url} --header 'Authorization: Bearer \${${tokenName}}'`
-  const isCodex = client?.name.toLowerCase().includes('codex') || false
-  const advancedConfig = isCodex
-    ? `[mcp_servers.finops-qbo]\nurl = "${url}"${mode === 'api-key' ? `\nbearer_token_env_var = "${tokenName}"` : ''}`
-    : JSON.stringify({ mcpServers: { 'finops-qbo': { type: 'http', url,
-      ...(mode === 'api-key' ? { headers: { Authorization: `Bearer \${${tokenName}}` } } : {}) } } }, null, 2)
-  const openConfigCommand = isCodex
-    ? String.raw`notepad "$env:USERPROFILE\.codex\config.toml"`
-    : String.raw`notepad ".mcp.json"`
   const keyCommand = tokenCommand(apiKey || '<YOUR_MANAGED_API_KEY>')
   const keyCommandPreview = tokenCommand(apiKey ? (keyVisible ? apiKey : maskedKey(apiKey)) : '<YOUR_MANAGED_API_KEY>')
 
@@ -175,32 +166,8 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
     </div>
   }
 
-  const pinAdvanced = (event: ReactMouseEvent<HTMLElement>) => {
-    if (event.currentTarget.parentElement?.hasAttribute('open')) return
-    setPinnedTop((current) => current ?? dialogRef.current?.getBoundingClientRect().top ?? null)
-  }
-
-  const advancedOptions = client && <div className="mcp-connect-advanced">
-    <details>
-      <summary onClick={pinAdvanced}>Manual configuration (advanced)</summary>
-      <div className="mcp-connect-advanced-content">
-        <p className="mcp-connect-advanced-destination">{isCodex ? '~/.codex/config.toml' : '.mcp.json'}</p>
-        {editableBlock('open-config', 'Open configuration file', openConfigCommand, 'Copy open command')}
-        {editableBlock('advanced-config', isCodex ? 'Configuration TOML' : 'Configuration JSON', advancedConfig, isCodex ? 'Copy TOML' : 'Copy JSON')}
-      </div>
-    </details>
-    {isCodex && <details>
-      <summary onClick={pinAdvanced}>Codex Desktop values</summary>
-      <div className="mcp-connect-advanced-content">
-        {editableBlock('desktop-url', 'MCP server URL', url, 'Copy URL')}
-        {editableBlock('desktop-token-variable', 'Bearer token environment variable', tokenName, 'Copy variable name')}
-      </div>
-    </details>}
-  </div>
-
   const selectWorkflow = (next: 'agentic' | 'traditional') => {
     setWorkflow(next)
-    setPinnedTop(null)
     setCopied(null)
     document.getElementById(`mcp-connect-${next}-tab`)?.focus()
   }
@@ -211,9 +178,7 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
   }
 
   return createPortal(<div className="mcp-connect-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="mcp-connect-title" className={`mcp-connect-dialog${pinnedTop !== null ? ' is-pinned' : ''}`}
-      style={pinnedTop === null ? undefined : { top: `clamp(var(--mcp-gutter), ${pinnedTop}px, calc(100dvh - 220px))`,
-        maxHeight: `calc(100dvh - clamp(var(--mcp-gutter), ${pinnedTop}px, calc(100dvh - 220px)) - var(--mcp-gutter))` }}>
+    <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="mcp-connect-title" className="mcp-connect-dialog">
       <header className="mcp-connect-header"><h2 id="mcp-connect-title">Connect to our MCP</h2>
         <button type="button" className="mcp-connect-icon-action" aria-label="Close dialog" title="Close dialog" onClick={onClose}><X size={18} aria-hidden="true" /><span className="icon-first-label" aria-hidden="true">Close</span></button></header>
       <div className="mcp-connect-tabs" role="tablist" aria-label="Development approach">
@@ -263,7 +228,6 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
               <span className="mcp-connect-step-number" aria-hidden="true">3</span>
               <span>Approve access when FinOps opens.</span>
             </div>
-            {advancedOptions}
           </div>}
           {client && mode === 'api-key' && <div className="mcp-connect-traditional-content">
             <div className="mcp-connect-config-block is-step mcp-connect-key-step">
@@ -294,7 +258,6 @@ export function McpConnectDialog({ onClose }: { onClose: () => void }) {
               {editableBlock('add-with-key', '3. Add server', claudeAddWithKey, 'Copy Claude command')}
               {editableBlock('verify', '4. Verify', claudeVerify, 'Copy verification command')}
             </>}
-            {advancedOptions}
           </div>}
         </>}
       </div>}
