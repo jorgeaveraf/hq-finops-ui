@@ -340,9 +340,9 @@ describe('Google governed access', () => {
       </Route>
     </Routes></AuthProvider></MemoryRouter>))
     expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
-    expect(screen.queryByText('Completed')).not.toBeInTheDocument()
+    expect(screen.getByText('Completed').closest('details')).not.toHaveAttribute('open')
     expect(screen.getByRole('button', { name: /^Operation / })).toBeInTheDocument()
-    expect(screen.getByText('Using API key Reporting')).toBeInTheDocument()
+    expect(screen.getByText('API key Reporting')).toBeInTheDocument()
     expect(screen.getAllByText('Production').length).toBeGreaterThan(0)
     expect(screen.getByText('owner@example.test')).toBeInTheDocument()
     expect(screen.getByText('created QuickBooks invoice for Allowed Entity')).toBeInTheDocument()

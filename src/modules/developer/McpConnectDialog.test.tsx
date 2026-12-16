@@ -76,6 +76,9 @@ describe('McpConnectDialog prompts', () => {
     expect(within(panel).getByRole('textbox', { name: 'Configuration TOML' })).toHaveValue('[mcp_servers.finops-qbo]\nurl = "http://127.0.0.1:8787/mcp"\nbearer_token_env_var = "FINOPS_QBO_TOKEN"')
     fireEvent.click(within(panel).getByText('Codex Desktop values'))
     expect(within(panel).getByRole('textbox', { name: 'Bearer token environment variable' })).toHaveValue('FINOPS_QBO_TOKEN')
+    fireEvent.click(within(panel).getByRole('button', { name: 'OAuth' }))
+    expect(within(panel).getByRole('textbox', { name: 'Bearer token environment variable' })).toHaveValue('FINOPS_QBO_TOKEN')
+    fireEvent.click(within(panel).getByRole('button', { name: 'API key' }))
 
     fireEvent.click(within(panel).getByRole('button', { name: 'LLM provider Codex' }))
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }))

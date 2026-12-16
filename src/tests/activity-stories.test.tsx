@@ -84,7 +84,7 @@ it('presents completed events without a redundant status label', async () => {
   expect(screen.getByRole('tooltip')).not.toHaveTextContent('30 days')
   expect(events[0]).toHaveTextContent('jorge.vera@headquarters.co granted fna@headquarters.co permission to edit entities')
   expect(events[1]).toHaveTextContent('Jorge Vera revoked their own permission to delete entities')
-  expect(events[1]).not.toHaveTextContent('Completed')
+  expect(events[1].querySelector('time')?.parentElement).not.toHaveTextContent('Completed')
   expect(events[1].querySelector('.text-rose-800')).toBeNull()
   expect(events[2]).toHaveTextContent("Jorge Vera changed Fiona Alvarez's role to Operator")
   expect(history).not.toHaveTextContent('Not permitted')
@@ -149,6 +149,31 @@ it('shows the QuickBooks record and a concise audit detail', async () => {
   expect(event).toHaveTextContent('API keytest 2')
   expect(event).toHaveTextContent('Support referencereq-vendor')
   expect(within(event).getByRole('button', { name: 'Copy support reference' })).toBeInTheDocument()
+})
+
+it('keeps the row concise and shows consistent details for an MCP event without a support reference', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (String(input).includes('/access/activity/actors?')) return Response.json([])
+    return Response.json({ items: [{
+      id: 'targets', occurred_at: '2026-12-14T16:49:00Z', reference_id: null,
+      actor: 'jorge@example.test', actor_name: 'Jorge Vera', key_name: null,
+      channel: 'mcp', operation: 'qbo.targets.list', client_name: null,
+      target_name: null, environment: 'sandbox',
+      method: 'GET', path: '/qbo/accessible-clients', http_status: 200,
+      action: 'Viewed accessible QuickBooks entities', category: 'read', status: 'completed',
+    }], next_cursor: null, total_count: 1 })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  const event = await screen.findByRole('article')
+  expect(event).toHaveTextContent('Jorge Vera viewed accessible QuickBooks entities')
+  expect(event).toHaveTextContent('MCP')
+  expect(event.querySelector('time')?.parentElement).not.toHaveTextContent('Sandbox')
+  expect(event.querySelector('time')?.parentElement).not.toHaveTextContent('Completed')
+  fireEvent.click(within(event).getByText('Details'))
+  expect(event).toHaveTextContent('ResultCompleted')
+  expect(event).toHaveTextContent('Operationqbo.targets.list')
+  expect(event).toHaveTextContent('RequestGET /qbo/accessible-clients')
+  expect(event).toHaveTextContent('EnvironmentSandbox')
 })
 
 it('identifies a denied FinOps explorer read in Activity', async () => {

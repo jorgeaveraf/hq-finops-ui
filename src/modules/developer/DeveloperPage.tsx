@@ -1,8 +1,7 @@
 import type { ComponentType } from 'react'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import SwaggerUI from 'swagger-ui-react'
-import { LoaderCircle, PlugZap, Search, X } from 'lucide-react'
+import { ChevronDown, LoaderCircle, PlugZap, Search, X } from 'lucide-react'
 import 'swagger-ui-react/swagger-ui.css'
 import './developer-swagger.css'
 import { apiRequest, getCsrfToken } from '../../api/finopsApi'
@@ -24,7 +23,7 @@ function OperationsLoading({ message = 'Loading operations…' }: { message?: st
   </div>
 }
 
-const StableSwaggerUI = memo(SwaggerUI)
+const StableSwaggerUI = memo(lazy(() => import('swagger-ui-react')))
 const submitMethods = {
   oauth: ['get', 'post', 'put', 'patch', 'delete'] as Array<'get' | 'post' | 'put' | 'patch' | 'delete'>,
   'api-key': ['get'] as Array<'get'>,
@@ -72,6 +71,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
     return result
   }, [])
   const expanded = useRef(new Map<string, boolean>())
+  const [activatedMode, setActivatedMode] = useState<typeof mode | null>(null)
   const sourceSpecRef = useRef<DeveloperSpec>(spec)
   const [, refreshExpansion] = useState(0)
   const expansionPlugin = useMemo(() => createExpansionPlugin(expanded.current, () => refreshExpansion((value) => value + 1)), [])
@@ -138,6 +138,11 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
     [expansionPlugin, operationResolutionPlugin, permissionPlugin, companyPathPlugin, responsePathPlugin])
   const onSwaggerComplete = useCallback((system: unknown) => { systemRef.current = system as SwaggerLayout }, [])
   const setAllExpanded = (shown: boolean) => {
+    if (!engineActive) {
+      for (const tag of visibleTags) expanded.current.set(JSON.stringify(['operations-tag', tag]), shown)
+      setActivatedMode(mode)
+      return
+    }
     for (const tag of visibleTags) systemRef.current?.layoutActions.show(['operations-tag', tag], shown)
   }
   const filteredSpec = useMemo(() => {
@@ -156,6 +161,7 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
   const collapsedTagCount = visibleTags.filter((tag) =>
     !(expanded.current.get(JSON.stringify(['operations-tag', tag])) ?? Boolean(query.trim()))).length
   const allExpanded = visibleTags.length > 0 && collapsedTagCount === 0
+  const engineActive = activatedMode === mode || Boolean(query.trim()) || collapsedTagCount < visibleTags.length
   const toolbar = <div className="api-console-toolbar">
       <div className="api-console-search-group"><div className="api-console-search"><Search size={17} aria-hidden="true" />
         <input aria-label="Search API operations" placeholder="Search operations, methods or endpoints" value={query}
@@ -170,10 +176,15 @@ function SwaggerReference({ spec, executableSpec, intercept, canExecute, mode, c
   return <section className="api-console" aria-label="API operations">
     {toolbarHost && createPortal(toolbar, toolbarHost)}
     {!count ? <div className="api-console-empty"><p>No operations match "{query}".</p><button onClick={() => setQuery('')}>Clear search</button></div>
-      : <div className="finops-swagger api-console-engine"><StableSwaggerUI key={`${mode}:${Boolean(query.trim())}`} spec={filteredSpec} requestInterceptor={stableInterceptor}
+      : <><div className="api-console-index" aria-busy={engineActive}>{[...visibleTags].sort().map((tag) =>
+        <button type="button" key={tag} aria-expanded={false} onClick={() => {
+          expanded.current.set(JSON.stringify(['operations-tag', tag]), true)
+          setActivatedMode(mode)
+        }}>{tag.toLowerCase() === 'qbo' ? 'QBO' : tag}<ChevronDown size={17} aria-hidden="true" /></button>)}</div>
+      {engineActive && <div className="finops-swagger api-console-engine"><Suspense fallback={null}><StableSwaggerUI key={`${mode}:${Boolean(query.trim())}`} spec={filteredSpec} requestInterceptor={stableInterceptor}
         onComplete={onSwaggerComplete} plugins={plugins} docExpansion={query.trim() ? 'list' : 'none'} filter={false} defaultModelsExpandDepth={-1} defaultModelExpandDepth={0}
         displayRequestDuration={true} supportedSubmitMethods={submitMethods[mode]} persistAuthorization={false}
-        showMutatedRequest={false} requestSnippetsEnabled={false} withCredentials={true} {...{ validatorUrl: null }} /></div>}
+        showMutatedRequest={false} requestSnippetsEnabled={false} withCredentials={true} {...{ validatorUrl: null }} /></Suspense></div>}</>}
   </section>
 }
 
@@ -259,7 +270,7 @@ export function DeveloperPage() {
           setError(issue?.status === 401 ? 'invalid-api-key' : 'Could not load operations for this API key and company.')
         } })
         .finally(() => { if (active) setLoading(false) })
-    }, 350)
+    }, companyId ? 0 : 350)
     return () => { active = false; window.clearTimeout(timer) }
   }, [apiKey, companyId, mode])
 
@@ -291,20 +302,21 @@ export function DeveloperPage() {
   }, [schema, runtimeEnvironment, companyId, mode, validatedCompanyId, loading])
 
   const keyInvalid = error === 'invalid-api-key'
-  const keyStatus = loading ? 'Checking…' : keyInvalid ? 'Check API key' : error ? 'Could not verify' : schema ? 'Ready' : ''
+  const keyStatus = keyInvalid ? 'Check API key' : keyVerified ? 'Ready' : loading ? 'Checking…' : error ? 'Could not verify' : ''
 
-  return <section className="developer-page mx-auto max-w-7xl space-y-4">
+  return <section className="developer-page space-y-4">
     <div className="developer-sticky-header">
       <div className="developer-heading"><h1 className="text-2xl font-semibold text-slate-900">QBO API Explorer</h1>
         <button type="button" className="developer-mcp-trigger icon-first-action bg-hq-teal" aria-label="Connect MCP" title="Connect MCP" onClick={() => setShowMcpConnect(true)}><PlugZap size={18} aria-hidden="true" /><span className="icon-first-label">Connect MCP</span></button></div>
 
       <section aria-label="Request context" className="developer-context rounded-xl border border-slate-200 bg-white px-4 py-4 sm:px-5">
-      <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid max-w-[100rem] items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 text-sm font-medium text-slate-700">
           <span className="label mb-1.5 block">Mode</span>
           <div role="group" aria-label="Explorer mode" className="flex min-h-11 gap-1 rounded-xl border border-slate-200 bg-white p-1">
             {(['oauth', 'api-key'] as const).map((option) => <button key={option} type="button"
               aria-pressed={mode === option} onClick={() => {
+                if (option === mode) return
                 setMode(option); setSchema(null); setValidatedCompanyId(null); setKeyVerified(false); setError(null); setLoading(option === 'oauth' || Boolean(apiKey.trim()))
                 resetCompanies()
               }} className={`min-w-0 flex-1 rounded-[10px] px-2 py-1.5 text-xs font-semibold transition-colors ${mode === option
@@ -331,7 +343,7 @@ export function DeveloperPage() {
         </label>}
         <CompanyPicker value={companyId} options={companyOptions} loading={clientsLoading} error={clientsError}
           disabled={mode === 'api-key' && !keyVerified} disabledMessage={!apiKey.trim() ? 'Enter an API key first' : keyInvalid ? 'Enter a valid API key' : loading ? 'Checking API key…' : 'Verify API key first'} onOpen={loadCompanies} onChange={(value) => {
-          setCompanyId(value); setError(null); setLoading(true)
+          if (value !== companyId) { setCompanyId(value); setError(null); setLoading(true) }
         }} />
       </div>
       <p className="mt-2.5 text-xs text-slate-500">{mode === 'oauth'

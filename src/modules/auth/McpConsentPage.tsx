@@ -50,7 +50,7 @@ export function McpConsentPage() {
           <p>Use QBO Gateway as <strong className="mcp-consent-user-email font-semibold text-slate-900">{user?.email || consent.user.email}</strong>.</p>
           <p>Access follows your FinOps permissions. Each write still requires approval.</p>
         </div>
-        {clientOrigin && <p className="mt-3 text-xs text-slate-500">Client: {clientOrigin}</p>}
+        {clientOrigin && <p className="mt-3 break-all text-xs text-slate-500">Client: {clientOrigin}</p>}
         <details className="group mt-5 text-sm text-slate-600">
           <summary className="mcp-consent-details-toggle w-fit cursor-pointer rounded-md font-medium text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">Connection details</summary>
           <dl className="mt-3 space-y-2 break-all rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-5">
@@ -63,7 +63,7 @@ export function McpConsentPage() {
           <button type="button" aria-label={`Connect ${consent.client}`} disabled={busy} onClick={() => void decide(true)} className="icon-first-action rounded-lg bg-hq-teal px-3 text-sm font-semibold text-white hover:bg-hq-tealDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50">{busy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Check aria-hidden="true" className="h-4 w-4" />}<span className="icon-first-label">{busy ? 'Connecting…' : `Connect ${consent.client}`}</span></button>
         </div>
       </>}
-      {!consent && !error && <p className="mt-4 text-sm text-slate-600">Checking authorization request…</p>}
+      {!consent && !error && !invalidRequest && <p className="mt-4 text-sm text-slate-600">Checking authorization request…</p>}
       {(error || invalidRequest) && <p role="alert" className="mt-4 text-sm text-red-700">{error || 'This authorization request is invalid.'}</p>}
     </section>
   </main>

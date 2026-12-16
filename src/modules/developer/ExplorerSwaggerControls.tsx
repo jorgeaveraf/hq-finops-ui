@@ -13,12 +13,14 @@ type MediaTypeProps = {
   ariaLabel?: string
   controlId?: string
   ariaControls?: string
+  choices?: string[]
+  disabled?: boolean
 }
 
-function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId, ariaControls }: MediaTypeProps) {
+function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId, ariaControls, choices, disabled }: MediaTypeProps) {
   const generatedId = useId()
   const id = controlId || generatedId
-  const options = useMemo(() => contentTypes?.toArray?.() || [], [contentTypes])
+  const options = useMemo(() => choices ?? contentTypes?.toArray?.() ?? [], [choices, contentTypes])
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -26,8 +28,8 @@ function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId,
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 0 })
 
   useEffect(() => {
-    if (options.length && !options.includes(value || '')) onChange?.(options[0])
-  }, [options, value, onChange])
+    if (!choices && options.length && !options.includes(value || '')) onChange?.(options[0])
+  }, [options, value, onChange, choices])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -59,11 +61,11 @@ function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId,
   }, [open])
 
   if (!options.length) return null
-  if (options.length === 1) return <div className="api-media-type-static" id={id}>{options[0]}</div>
+  if (!choices && options.length === 1) return <div className="api-media-type-static" id={id}>{options[0]}</div>
 
   const choose = (option: string) => { onChange?.(option); setOpen(false); triggerRef.current?.focus() }
   return <div className="api-media-type-control">
-    <button ref={triggerRef} id={id} type="button" aria-label={ariaLabel || 'Media type'}
+    <button ref={triggerRef} id={id} type="button" disabled={disabled} aria-label={ariaLabel || 'Media type'}
       aria-controls={open ? `${id}-options` : ariaControls} aria-haspopup="listbox" aria-expanded={open}
       onClick={() => setOpen(!open)} onKeyDown={(event) => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -71,7 +73,7 @@ function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId,
           requestAnimationFrame(() => optionRefs.current[event.key === 'ArrowUp' ? options.length - 1 : 0]?.focus())
         }
       }}>
-      <span>{value || options[0]}</span><ChevronDown size={14} aria-hidden="true" />
+      <span>{value || (choices ? 'Select a value' : options[0])}</span><ChevronDown size={14} aria-hidden="true" />
     </button>
     {open && createPortal(<div ref={menuRef} id={`${id}-options`} className="api-media-type-options" role="listbox"
       aria-label={ariaLabel || 'Media type options'} style={{ position: 'fixed', visibility: position.width ? 'visible' : 'hidden', left: position.left, top: position.top,
@@ -85,7 +87,7 @@ function MediaTypeControl({ contentTypes, value, onChange, ariaLabel, controlId,
           }
           if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); optionRefs.current[event.key === 'Home' ? 0 : options.length - 1]?.focus() }
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(option) }
-        }}><span>{option}</span>{option === value && <Check size={14} aria-hidden="true" />}</button>)}
+        }}><span>{option || 'Select a value'}</span>{option === value && <Check size={14} aria-hidden="true" />}</button>)}
     </div>, document.body)}
   </div>
 }
@@ -285,7 +287,8 @@ function ValidatedSchemaForm({ Original, props }: { Original: ComponentType<Reco
   const hasEnum = Boolean((schema?.get('enum') as ImmutableValue | undefined)?.size)
   const [touched, setTouched] = useState(false)
   const errorId = useId()
-  const custom = (isDate || isNumeric || format === 'uuid' || hasStringConstraints) && !hasEnum
+  const choice = type === 'boolean' || (hasEnum && type === 'string')
+  const custom = choice || ((isDate || isNumeric || format === 'uuid' || hasStringConstraints) && !hasEnum)
   const initialized = useRef(false)
   const { dispatchInitialValue, onChange, value: initialValue } = props
   useEffect(() => {
@@ -294,6 +297,11 @@ function ValidatedSchemaForm({ Original, props }: { Original: ComponentType<Reco
     onChange?.(dispatchInitialValue ? String(initialValue ?? '') : '')
   }, [custom, dispatchInitialValue, onChange, initialValue])
   if (!custom) return <Original {...props} />
+  if (choice) {
+    const values = (schema?.get('enum') as ImmutableValue | undefined)?.toArray?.() ?? ['true', 'false']
+    return <MediaTypeControl choices={[...(props.required ? [] : ['']), ...values.map(String)]}
+      value={String(props.value ?? '')} disabled={props.disabled} onChange={props.onChange} ariaLabel={props.description || 'Parameter value'} />
+  }
 
   const value = String(props.value ?? '')
   const error = touched || value ? validationMessage(value, type, format, schema, Boolean(props.required)) : null

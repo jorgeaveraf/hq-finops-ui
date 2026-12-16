@@ -19,6 +19,7 @@ type ActivityItem = {
   actor_name?: string | null
   key_name: string | null
   channel?: string | null
+  operation?: string | null
   client_name: string | null
   target_name: string | null
   target_email?: string | null
@@ -209,7 +210,7 @@ export function ActivityPage() {
     else setPageInput(String(pageNumber))
   }
 
-  return <div className="access-view activity-view mx-auto max-w-6xl space-y-5">
+  return <div className="access-view activity-view space-y-5">
     <div className="flex items-center gap-1"><h1 className="text-2xl font-semibold text-slate-900">Activity</h1><InfoTooltip label="About Activity history" text="Showing the last 15 days." /></div>
     <section aria-label="Activity filters" className="rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-slate-200 px-4" >
@@ -226,7 +227,7 @@ export function ActivityPage() {
         <label className="min-w-0 text-sm font-medium text-slate-700"><span className="mb-1.5 block">Search activity</span>
           <span className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-hq-teal focus-within:ring-2 focus-within:ring-hq-teal/20">
             <Search aria-hidden="true" size={17} className="shrink-0 text-slate-500" />
-            <input type="search" value={searchInput} maxLength={120} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search words or names" className="activity-search-input min-w-0 flex-1 bg-transparent text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400" />
+            <input type="search" value={searchInput} maxLength={120} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search names, actions, results or channels" className="activity-search-input min-w-0 flex-1 bg-transparent text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400" />
           </span>
         </label>
         <ActivityDateFilter from={filters.from} to={filters.to} onChange={(from,to) => applyFilters({...filters,from,to})} />
@@ -244,43 +245,41 @@ export function ActivityPage() {
         const description = describeAction(item.action)
         const action = nameKnownPerson(description, item, user)
         const actor = item.actor_name || (user?.email?.toLowerCase() === item.actor.toLowerCase() && user.name ? user.name : item.actor)
-        const target = relatedTarget(item, description)
         return <Fragment key={item.id}>
           {day !== previousDay && <div className="border-b border-slate-200 bg-slate-50 px-5 py-2 text-xs font-semibold text-slate-600 first:rounded-t-xl">{day}</div>}
           <article className="border-b border-slate-100 px-5 py-3 last:border-b-0">
             <div className="flex min-w-0 items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="break-words text-sm leading-5 text-slate-900"><span className="font-semibold" title={item.actor}>{actor}</span> <span>{action}</span>.</p>
-                {target && <p className="mt-0.5 text-xs text-slate-600">Related to {target}</p>}
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                   <time className="tabular-nums" dateTime={item.occurred_at} aria-label={date.toLocaleString('en-US')}>{date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time>
-                  {item.key_name && <><span aria-hidden="true">·</span><span>Using API key {item.key_name}</span></>}
-                  {item.channel === 'finops' && <><span aria-hidden="true">·</span><span>FinOps explorer</span></>}
-                  {item.channel === 'mcp' && <><span aria-hidden="true">·</span><span>MCP</span></>}
-                  {item.environment && <><span aria-hidden="true">·</span><span>{item.environment === 'prod' ? 'Production' : item.environment === 'sandbox' ? 'Sandbox' : item.environment}</span></>}
+                  {item.channel && <><span aria-hidden="true">·</span><span>{item.channel === 'finops' ? 'FinOps explorer' : item.channel === 'mcp' ? 'MCP' : item.channel === 'api' ? 'Direct API' : item.channel}</span></>}
+                  {item.key_name && <><span aria-hidden="true">·</span><span>API key {item.key_name}</span></>}
                   {item.status !== 'completed' && <><span aria-hidden="true">·</span><span className="font-semibold">{item.status === 'denied' ? 'Denied' : item.status === 'failed' ? 'Failed' : 'Outcome unknown'}</span></>}
                 </div>
               </div>
             </div>
-            {(item.record_type || item.reference_id || item.access_changes) && <details className="group mt-2 text-xs text-slate-600">
+            <details className="group mt-2 text-xs text-slate-600">
               <summary className="w-fit cursor-pointer list-none font-medium text-hq-teal hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">Details <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">›</span></summary>
               <dl className="mt-2 grid gap-x-6 gap-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
-                {item.access_changes && <div className="sm:col-span-2"><dt className="font-medium text-slate-800">Access changes</dt>{item.access_changes.length > 0 ? <dd><ul className="mt-1 list-inside list-disc space-y-1">{item.access_changes.map((change, changeIndex) => <li key={`${change}-${changeIndex}`}>{change}</li>)}</ul></dd> : <dd>No effective access change recorded.</dd>}</div>}
-                {item.action.startsWith('Updated access for ') && !item.access_changes && <div className="sm:col-span-2"><dt className="font-medium text-slate-800">Access changes</dt><dd>This older event did not retain the individual changes.</dd></div>}
-                {item.status !== 'completed' && <div><dt className="text-slate-500">Result</dt><dd className="font-medium text-slate-800">{item.status === 'unknown' ? 'Outcome unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1)}</dd></div>}
+                <div><dt className="text-slate-500">Result</dt><dd className="font-medium text-slate-800">{item.status === 'unknown' ? 'Outcome unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1)}</dd></div>
                 {item.http_status != null && <div><dt className="text-slate-500">HTTP status</dt><dd className="font-medium text-slate-800">{item.http_status}</dd></div>}
                 {item.duration_ms != null && <div><dt className="text-slate-500">Duration</dt><dd className="font-medium text-slate-800">{(item.duration_ms / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })} s</dd></div>}
+                {item.operation && <div className="sm:col-span-2"><dt className="text-slate-500">Operation</dt><dd className="font-mono text-slate-800">{item.operation}</dd></div>}
                 {item.path && <div className="sm:col-span-2"><dt className="text-slate-500">Request</dt><dd className="break-all font-mono text-slate-800">{item.method} {item.path}</dd></div>}
+                {item.channel && <div><dt className="text-slate-500">Channel</dt><dd className="font-medium text-slate-800">{item.channel === 'finops' ? 'FinOps explorer' : item.channel === 'mcp' ? 'MCP' : item.channel === 'api' ? 'Direct API' : item.channel}</dd></div>}
+                {item.key_name && <div><dt className="text-slate-500">API key</dt><dd className="font-medium text-slate-800">{item.key_name}</dd></div>}
+                {item.client_name && <div><dt className="text-slate-500">Entity</dt><dd className="font-medium text-slate-800">{item.client_name}</dd></div>}
+                {item.target_name && item.target_name !== item.client_name && relatedTarget(item, description) && <div><dt className="text-slate-500">Target</dt><dd className="font-medium text-slate-800">{item.target_name}</dd></div>}
+                {item.environment && <div><dt className="text-slate-500">Environment</dt><dd className="font-medium text-slate-800">{item.environment === 'prod' ? 'Production' : item.environment === 'sandbox' ? 'Sandbox' : item.environment}</dd></div>}
                 {item.record_type && <div><dt className="text-slate-500">QuickBooks record</dt><dd className="font-medium text-slate-800">{item.record_type}{item.record_name ? ` · ${item.record_name}` : ''}</dd></div>}
                 {item.record_id && <div><dt className="text-slate-500">QuickBooks ID</dt><dd className="break-all font-medium text-slate-800">{item.record_id}</dd></div>}
                 {item.linked_payment_id && <div><dt className="text-slate-500">Linked payment ID</dt><dd className="break-all font-medium text-slate-800">{item.linked_payment_id}</dd></div>}
-                {item.client_name && <div><dt className="text-slate-500">Entity</dt><dd className="font-medium text-slate-800">{item.client_name}</dd></div>}
-                {item.environment && <div><dt className="text-slate-500">Environment</dt><dd className="font-medium text-slate-800">{item.environment === 'prod' ? 'Production' : item.environment === 'sandbox' ? 'Sandbox' : item.environment}</dd></div>}
-                {item.key_name && <div><dt className="text-slate-500">API key</dt><dd className="font-medium text-slate-800">{item.key_name}</dd></div>}
-                {item.channel && <div><dt className="text-slate-500">Channel</dt><dd className="font-medium text-slate-800">{item.channel === 'finops' ? 'FinOps explorer' : item.channel === 'mcp' ? 'MCP' : item.channel === 'api' ? 'Direct API' : item.channel}</dd></div>}
+                {item.access_changes && <div className="sm:col-span-2"><dt className="font-medium text-slate-800">Access changes</dt>{item.access_changes.length > 0 ? <dd><ul className="mt-1 list-inside list-disc space-y-1">{item.access_changes.map((change, changeIndex) => <li key={`${change}-${changeIndex}`}>{change}</li>)}</ul></dd> : <dd>No effective access change recorded.</dd>}</div>}
+                {item.action.startsWith('Updated access for ') && !item.access_changes && <div className="sm:col-span-2"><dt className="font-medium text-slate-800">Access changes</dt><dd>This older event did not retain the individual changes.</dd></div>}
                 {item.reference_id && <div className="sm:col-span-2"><dt className="text-slate-500">Support reference</dt><dd className="mt-1 flex items-center gap-2 break-all font-mono text-slate-800"><span>{item.reference_id}</span><CopyValue value={item.reference_id} label="Copy support reference" /></dd></div>}
               </dl>
-            </details>}
+            </details>
           </article>
         </Fragment>
       })}</div>

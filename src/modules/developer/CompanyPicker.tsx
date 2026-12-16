@@ -20,23 +20,28 @@ export function CompanyPicker({ value, options, onChange, onOpen, loading = fals
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+  const expanded = open && !disabled
+  useEffect(() => {
+    if (!disabled) return
+    const frame = window.requestAnimationFrame(() => setOpen(false))
+    return () => window.cancelAnimationFrame(frame)
+  }, [disabled])
   const selected = options.find((option) => option.value === value)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const matches = normalizedQuery ? options.filter((option) => option.label.toLocaleLowerCase().includes(normalizedQuery)) : options
 
   useEffect(() => {
-    if (!open) return
+    if (!expanded) return
     searchRef.current?.focus()
     const closeOutside = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', closeOutside)
     return () => document.removeEventListener('pointerdown', closeOutside)
-  }, [open])
+  }, [expanded])
 
   const choose = (option: CompanyOption) => {
-    onChange(option.value)
+    if (option.value !== value) onChange(option.value)
     setOpen(false)
     setQuery('')
     triggerRef.current?.focus()
@@ -52,15 +57,14 @@ export function CompanyPicker({ value, options, onChange, onOpen, loading = fals
   }}>
     <span id={`${id}-label`} className="label mb-1.5 block">Company</span>
     <button ref={triggerRef} type="button" disabled={disabled} aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="listbox"
-      aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
-      onClick={() => { setQuery(''); if (!open) onOpen?.(); setOpen((current) => !current) }}
+      aria-expanded={expanded} aria-controls={expanded ? `${id}-options` : undefined}
+      onClick={() => { setQuery(''); if (!expanded) onOpen?.(); setOpen((current) => !current) }}
       className={`input-base flex min-h-11 w-full items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-hq-teal/30 ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70' : 'hover:border-slate-300'}`}>
       <span id={`${id}-value`} className={`truncate ${selected ? 'text-slate-900' : 'text-slate-500'}`}>{disabled ? disabledMessage : selected?.label ?? 'Choose a company'}</span>
       {disabled ? <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
-        : loading ? <LoaderCircle aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-hq-teal motion-reduce:animate-none" />
-          : <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />}
+        : <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />}
     </button>
-    {open && <div className="absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/15">
+    {expanded && <div className="absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/15">
       <div className="border-b border-slate-200 p-2">
         <div>
           <input ref={searchRef} type="search" aria-label="Search entities by name" autoComplete="off" value={query}

@@ -290,8 +290,17 @@
 }
 .api-console-engine .swagger-ui .loading-container .loading::after { color: var(--theme-text, #172b3b); }
 .api-console-engine .swagger-ui .live-responses-table pre.microlight {
-  border: 1px solid var(--theme-border, #dbe4ed); background: var(--theme-surface-soft, #f5f8fa);
-  color: var(--theme-text, #172b3b); border-radius: var(--developer-control-radius); padding: 14px;
+  border: 1px solid #333; background: #333;
+  color: #fff; border-radius: var(--developer-control-radius); padding: 14px;
+}
+:root:not([data-theme='dark']) .api-console-engine .live-responses-table pre.microlight {
+  background: #333 !important;
+  color: #fff !important;
+  scrollbar-color: #87919c #333;
+}
+:root:not([data-theme='dark']) .api-console-engine .live-responses-table pre.microlight :is(code, span) {
+  background: transparent !important;
+  color: inherit !important;
 }
 :root[data-theme='dark'] .api-console-engine .swagger-ui .parameter__name.required::after {
   background: #49303a; color: #ffb8c0;
@@ -454,8 +463,8 @@
 .api-console-engine .swagger-ui pre.explorer-large-response {
   contain: inline-size layout paint;
   overflow: auto;
-  color: var(--theme-text, #172b3b);
-  background: var(--theme-surface-soft, #f5f8fa);
+  color: #fff;
+  background: #333;
 }
 
 .api-console-engine .swagger-ui pre.explorer-large-response > code {
@@ -482,3 +491,38 @@
   .api-console-search-group { width: 100%; }
   .api-console-actions { justify-content: flex-end; }
 }
+.api-console-index button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 14px 8px;
+  border-bottom: 1px solid var(--theme-border, #dbe4ed);
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: capitalize;
+  transition: background-color 120ms ease;
+}
+.api-console-index button:hover { background: var(--theme-surface-hover, #edf3f7); }
+
+/* Empty parameter lists still own Try it out and the request body in Swagger. */
+.api-console-engine .parameters-container:has(> .opblock-description-wrapper:only-child) { display: none; }
+.api-console-engine .opblock-section:has(> .parameters-container > .opblock-description-wrapper:only-child)
+  > .opblock-section-header .tab-header:not(:has(.tab-item:nth-child(2))) { display: none; }
+.api-console-engine .opblock-section:has(> .parameters-container > .opblock-description-wrapper:only-child)
+  > .opblock-section-header:not(:has(.try-out, .tab-item:nth-child(2))) { display: none; }
+.api-console-engine .swagger-ui .opblock .opblock-section-header { min-height: 0; padding: 8px 0 !important; }
+.api-console-engine .swagger-ui .opblock .opblock-description-wrapper,
+.api-console-engine .swagger-ui .opblock .responses-inner { margin: 0; padding: 8px 0 !important; }
+.api-console-engine .opblock-description-wrapper > p:only-child { margin: 0; }
+.api-console-engine .swagger-ui .opblock .table-container { padding: 6px 0; }
+.api-console-engine .swagger-ui .opblock .execute-wrapper,
+.api-console-engine .swagger-ui .opblock .btn-group { padding: 8px 0; }
+.api-console-engine .swagger-ui .opblock .opblock-section,
+.api-console-engine .swagger-ui .opblock .responses-wrapper { margin: 0; }
+.api-console-engine .api-schema-disclosure { margin: 4px 0; }
+.api-media-type-control > button:disabled { opacity: .65; cursor: default; }
+
+/* Keep the lightweight index in place until Swagger has rendered its section controls. */
+.api-console-index:has(+ .api-console-engine .opblock-tag) { display: none; }

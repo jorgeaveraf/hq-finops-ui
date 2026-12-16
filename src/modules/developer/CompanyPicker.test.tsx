@@ -18,7 +18,8 @@ describe('CompanyPicker', () => {
     fireEvent.click(trigger)
     expect(onOpen).toHaveBeenCalledOnce()
     expect(screen.getByRole('status')).toHaveTextContent('Loading companies')
-    expect(trigger.querySelector('.lucide-loader-circle')).toBeInTheDocument()
+    expect(within(screen.getByRole('listbox')).getByRole('status')).toBeVisible()
+    expect(trigger.querySelector('.lucide-loader-circle')).toBeNull()
   })
 
   it('finds an entity by name and selects its ID', () => {
