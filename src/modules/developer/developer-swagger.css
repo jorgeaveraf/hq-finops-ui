@@ -394,17 +394,39 @@
 .api-calendar :is(button,input):focus-visible { outline: 2px solid var(--theme-accent, #148c8b); outline-offset: 2px; }
 
 /* Execution actions use the same primary/secondary hierarchy as the console. */
-.api-console-engine .swagger-ui .opblock-body > .btn-group { display: flex; align-items: center; gap: 8px; }
-.api-console-engine .swagger-ui .opblock-body > .btn-group .btn.execute { flex: 1 1 auto; width: auto; }
-.api-console-engine .swagger-ui .opblock-body > .btn-group .btn.btn-clear {
-  flex: 0 0 auto; width: auto; min-width: 88px; min-height: 36px;
+.api-console-engine .swagger-ui .api-operation-context {
+  position: sticky; top: 0; z-index: 4;
+  display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  margin: 0; padding: 10px 20px;
+  border-bottom: 1px solid var(--theme-border, #cbd5e1);
+  background: var(--theme-surface, #fff); color: var(--theme-text-secondary, #52667a);
+  font-size: 12px; line-height: 1.45;
+}
+.api-console-engine .swagger-ui .api-operation-copy { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.api-console-engine .swagger-ui .api-operation-copy span + span {
+  padding-left: 14px; border-left: 1px solid var(--theme-border, #cbd5e1);
+}
+.api-console-engine .swagger-ui .api-operation-actions { display: flex; align-items: center; gap: 8px; width: 100%; }
+.api-console-engine .swagger-ui .api-operation-actions:empty { display: none; }
+.api-console-engine .swagger-ui .api-operation-actions .btn {
+  min-height: 38px; width: auto; margin: 0; white-space: nowrap;
+}
+.api-console-engine .swagger-ui .api-operation-actions .btn.execute { flex: 1 1 auto; width: 100%; }
+.api-console-engine .swagger-ui .api-operation-actions .btn.btn-clear {
+  flex: 0 0 auto; min-width: 88px;
   border: 1px solid var(--theme-border, #cbd5e1); background: var(--theme-surface-soft, #f5f8fa);
   color: var(--theme-text, #172b3b); font-weight: 600;
 }
-.api-console-engine .swagger-ui .opblock-body > .btn-group .btn.btn-clear:hover {
+.api-console-engine .swagger-ui .api-operation-actions .btn.btn-clear:hover {
   border-color: var(--theme-accent-border, #70aaa8); background: var(--theme-surface-hover, #edf3f7);
 }
-:root[data-theme='dark'] .api-console-engine .swagger-ui .opblock-body > .btn-group .btn.btn-clear {
+.api-console-engine .swagger-ui .opblock-body > :is(.execute-wrapper, .btn-group) { display: none; }
+.api-console-engine .swagger-ui .opblock-body :is(input, select, textarea) { scroll-margin-top: 76px; }
+@media (max-width: 640px) {
+  .api-console-engine .swagger-ui .api-operation-context { padding: 10px 12px; }
+  .api-console-engine .swagger-ui .api-operation-copy span + span { padding-left: 0; border-left: 0; }
+}
+:root[data-theme='dark'] .api-console-engine .swagger-ui .api-operation-actions .btn.btn-clear {
   border-color: var(--theme-border); background: var(--theme-surface-soft); color: var(--theme-text);
 }
 
