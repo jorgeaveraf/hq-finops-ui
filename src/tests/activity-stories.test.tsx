@@ -90,7 +90,7 @@ it('presents completed events without a redundant status label', async () => {
   expect(history).not.toHaveTextContent('Not permitted')
 })
 
-it('does not offer Read as an Activity operation', async () => {
+it('moves Action into advanced search and offers Viewed separately from Other', async () => {
   const requests: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input)
@@ -100,14 +100,42 @@ it('does not offer Read as an Activity operation', async () => {
   })
   render(<MemoryRouter><ActivityPage /></MemoryRouter>)
   await screen.findByText('No activity found')
-  fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
-  expect(screen.queryByRole('option', { name: 'Read' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Operation / })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
+  expect(screen.getByRole('option', { name: 'Viewed' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('option', { name: 'Updated' }))
-  expect(screen.queryByRole('button', { name: 'Clear operation' })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
-  fireEvent.click(screen.getByRole('option', { name: 'Any operation' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
+  fireEvent.click(screen.getByRole('option', { name: 'Any action' }))
   await waitFor(() => expect(requests.at(-1)).not.toContain('category='))
   expect(requests.at(-1)).toContain('scope=completed&page=1')
+})
+
+it('combines advanced filters with keyword, retains them when collapsed, and clears them', async () => {
+  const requests: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    requests.push(String(input))
+    return Response.json({ items: [], next_cursor: null, total_count: 0 })
+  })
+  render(<MemoryRouter><ActivityPage /></MemoryRouter>)
+  await screen.findByText('No activity found')
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'invoice' } })
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
+  fireEvent.click(screen.getByRole('option', { name: 'Viewed' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Source / }))
+  fireEvent.click(screen.getByRole('option', { name: 'MCP' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Result / }))
+  fireEvent.click(screen.getByRole('option', { name: 'Failed' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Actor' }), { target: { value: 'Jorge' } })
+  await waitFor(() => expect(requests.some((url) => url.includes('search=invoice') && url.includes('category=read') && url.includes('source=mcp') && url.includes('status=failed') && url.includes('actor_query=Jorge'))).toBe(true))
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  expect(screen.getByLabelText('Active advanced filters')).toHaveTextContent('Actor: Jorge')
+  expect(screen.getByLabelText('Active advanced filters')).toHaveTextContent('Action: Viewed')
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await waitFor(() => expect(requests.at(-1)).not.toContain('actor_query='))
+  expect(requests.at(-1)).not.toContain('category=')
+  expect(screen.getByRole('searchbox', { name: 'Search activity' })).toHaveValue('')
 })
 
 it('can clear a date filter with Any time', async () => {

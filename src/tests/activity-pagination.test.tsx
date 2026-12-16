@@ -38,7 +38,7 @@ it('shows the total and lets a person jump to a page without stepping through ea
   expect(requestedPages).toEqual([1, 2, 5])
 })
 
-it('refreshes QBO activity from the first page without losing the selected operation', async () => {
+it('refreshes QBO activity from the first page without losing the selected action', async () => {
   const requests: string[] = []
   let latest = false
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -53,7 +53,8 @@ it('refreshes QBO activity from the first page without losing the selected opera
 
   render(<MemoryRouter initialEntries={['/access/activity?scope=qbo_transactions']}><ActivityPage /></MemoryRouter>)
   expect(await screen.findByText('updated old page 1')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /^Operation / }))
+  fireEvent.click(screen.getByRole('button', { name: /Advanced search/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Action / }))
   fireEvent.click(screen.getByRole('option', { name: 'Updated' }))
   await waitFor(() => expect(requests.at(-1)).toContain('category=update'))
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }))

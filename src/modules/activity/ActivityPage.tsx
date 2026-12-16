@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Copy, RefreshCw, Search } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, RefreshCw, Search } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { FilterDropdown } from '../../components/FilterDropdown'
 import { InfoTooltip } from '../../components/InfoTooltip'
@@ -48,9 +48,13 @@ function CopyValue({ value, label }: { value: string; label: string }) {
   return <button type="button" aria-label={copied ? 'Copied' : label} onClick={() => void copy()} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">{copied ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}</button>
 }
 type ActivityPageResponse = { items: ActivityItem[]; next_cursor: string | null; total_count?: number | null }
-type Filters = { from: string; to: string; search: string; category: string }
+type Filters = { from: string; to: string; search: string; category: string; source: string; status: string; actor_query: string }
 type Scope = 'qbo_transactions' | 'completed'
-const emptyFilters: Filters = { from: '', to: '', search: '', category: '' }
+const emptyFilters: Filters = { from: '', to: '', search: '', category: '', source: '', status: '', actor_query: '' }
+
+const actionOptions = [{value:'',label:'Any action'},{value:'read',label:'Viewed'},{value:'create',label:'Created'},{value:'update',label:'Updated'},{value:'delete',label:'Deleted'},{value:'other',label:'Other'}]
+const sourceOptions = [{value:'',label:'Any source'},{value:'finops',label:'FinOps explorer'},{value:'mcp',label:'MCP'},{value:'api',label:'Direct API'}]
+const resultOptions = [{value:'',label:'Any result'},{value:'completed',label:'Successful'},{value:'failed',label:'Failed'},{value:'denied',label:'Denied'},{value:'unknown',label:'Outcome unknown'}]
 
 const pageSize = 25
 
@@ -93,6 +97,9 @@ function queryFor(filters: Filters, scope: Scope, pageNumber: number) {
   if (filters.to) query.set('to_at', new Date(`${filters.to}T23:59:59`).toISOString())
   if (filters.search.trim()) query.set('search', filters.search.trim())
   if (filters.category) query.set('category', filters.category)
+  if (filters.source) query.set('source', filters.source)
+  if (filters.status) query.set('status', filters.status)
+  if (filters.actor_query.trim()) query.set('actor_query', filters.actor_query.trim())
   return `/access/activity/summary?${query}`
 }
 
@@ -106,6 +113,8 @@ export function ActivityPage() {
   const scope: Scope = searchParams.get('scope') === 'qbo_transactions' ? 'qbo_transactions' : 'completed'
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [searchInput, setSearchInput] = useState('')
+  const [actorInput, setActorInput] = useState('')
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageInput, setPageInput] = useState('1')
   const [page, setPage] = useState<ActivityPageResponse | null>(null)
@@ -119,6 +128,12 @@ export function ActivityPage() {
     const timer = window.setTimeout(() => applyFilters({ ...filters, search: searchInput }), 300)
     return () => window.clearTimeout(timer)
   }, [searchInput, filters])
+
+  useEffect(() => {
+    if (actorInput === filters.actor_query) return
+    const timer = window.setTimeout(() => applyFilters({ ...filters, actor_query: actorInput }), 300)
+    return () => window.clearTimeout(timer)
+  }, [actorInput, filters])
 
   useEffect(() => {
     const query = queryFor(filters, scope, pageNumber)
@@ -187,12 +202,13 @@ export function ActivityPage() {
     setPageInput('1')
     setFilters(emptyFilters)
     setSearchInput('')
+    setActorInput('')
     setSearchParams(next === 'completed' ? {} : { scope: next })
   }
 
-  const selectCategory = (category: string) => {
-    applyFilters({ ...filters, category })
-  }
+  const advancedCount = [filters.category, filters.source, filters.status, filters.actor_query].filter(Boolean).length
+  const hasFilters = Boolean(filters.search || filters.from || filters.to || advancedCount)
+  const clearFilters = () => { setSearchInput(''); setActorInput(''); applyFilters(emptyFilters) }
 
   const changePage = (next: number) => {
     pageChangePendingRef.current = true
@@ -223,7 +239,7 @@ export function ActivityPage() {
           <button type="button" aria-label="Refresh activity" disabled={loading} onClick={() => void refreshActivity()} className="icon-first-action rounded-lg px-2 text-sm font-medium text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal disabled:opacity-50"><RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /><span className="icon-first-label">Refresh</span></button>
         </div>
       </div>
-      <div className="grid items-end gap-3 px-4 py-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid items-end gap-3 px-4 py-3 sm:grid-cols-2">
         <label className="min-w-0 text-sm font-medium text-slate-700"><span className="mb-1.5 block">Search activity</span>
           <span className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-hq-teal focus-within:ring-2 focus-within:ring-hq-teal/20">
             <Search aria-hidden="true" size={17} className="shrink-0 text-slate-500" />
@@ -231,13 +247,27 @@ export function ActivityPage() {
           </span>
         </label>
         <ActivityDateFilter from={filters.from} to={filters.to} onChange={(from,to) => applyFilters({...filters,from,to})} />
-        <FilterDropdown label="Operation" placeholder="Any operation" value={filters.category} options={[{value:'',label:'Any operation'},{value:'create',label:'Created'},{value:'update',label:'Updated'},{value:'delete',label:'Deleted'},{value:'other',label:'Other'}]} onChange={selectCategory} />
       </div>
-      {(filters.search || filters.from || filters.category) && <div className="flex justify-end px-4 pb-3"><button type="button" onClick={() => { setSearchInput(''); applyFilters(emptyFilters) }} className="rounded-lg px-2 py-1 text-xs font-medium text-hq-teal">Clear filters</button></div>}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
+        <button type="button" aria-expanded={advancedOpen} aria-controls="activity-advanced-filters" onClick={() => setAdvancedOpen(!advancedOpen)} className="inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-hq-teal hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal">Advanced search{advancedCount > 0 && <span className="rounded-full bg-teal-50 px-2 py-0.5 text-xs">{advancedCount}</span>}<ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${advancedOpen ? 'rotate-180' : ''}`} /></button>
+        {hasFilters && <button type="button" onClick={clearFilters} className="rounded-lg px-2 py-1 text-xs font-medium text-hq-teal hover:bg-teal-50">Clear filters</button>}
+      </div>
+      {advancedOpen && <div id="activity-advanced-filters" className="grid gap-3 border-t border-slate-200 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">
+        <FilterDropdown label="Action" placeholder="Any action" value={filters.category} options={actionOptions} onChange={(category) => applyFilters({...filters,category})} />
+        <FilterDropdown label="Source" placeholder="Any source" value={filters.source} options={sourceOptions} onChange={(source) => applyFilters({...filters,source})} />
+        <FilterDropdown label="Result" placeholder="Any result" value={filters.status} options={resultOptions} onChange={(status) => applyFilters({...filters,status})} />
+        <label className="min-w-0 text-sm font-medium text-slate-700"><span className="mb-1.5 block">Actor</span><input type="search" value={actorInput} maxLength={120} onChange={(event) => setActorInput(event.target.value)} placeholder="Person or API key" className="input-base min-h-11 w-full" /></label>
+      </div>}
+      {!advancedOpen && advancedCount > 0 && <div className="flex flex-wrap gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-700" aria-label="Active advanced filters">
+        {filters.category && <span className="rounded-full bg-slate-100 px-2 py-1">Action: {actionOptions.find((option) => option.value === filters.category)?.label}</span>}
+        {filters.source && <span className="rounded-full bg-slate-100 px-2 py-1">Source: {sourceOptions.find((option) => option.value === filters.source)?.label}</span>}
+        {filters.status && <span className="rounded-full bg-slate-100 px-2 py-1">Result: {resultOptions.find((option) => option.value === filters.status)?.label}</span>}
+        {filters.actor_query && <span className="rounded-full bg-slate-100 px-2 py-1">Actor: {filters.actor_query}</span>}
+      </div>}
     </section>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" onClick={() => applyFilters({...filters})} className="ml-2 font-semibold underline">Try again</button></p>}
     {refreshError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Could not refresh Activity: {refreshError} <button type="button" onClick={() => void refreshActivity()} className="ml-2 font-semibold underline">Try again</button></p>}
-    {loading && !page ? <p role="status" className="text-sm text-slate-600">Loading activity…</p> : error ? null : !page?.items.length ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm"><p className="font-medium text-slate-900">No activity found</p><p className="mt-1 text-slate-600">{scope === 'qbo_transactions' ? 'No QBO transactions match these filters. Check All activity.' : 'Try other words, an operation, or a date range.'}</p></div> : <div aria-busy={loading} aria-label="Activity history" className="rounded-xl border border-slate-200 bg-white">
+    {loading && !page ? <p role="status" className="text-sm text-slate-600">Loading activity…</p> : error ? null : !page?.items.length ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm"><p className="font-medium text-slate-900">No activity found</p><p className="mt-1 text-slate-600">{scope === 'qbo_transactions' ? 'No QBO transactions match these filters. Check All activity.' : 'Try other words, dates, or advanced filters.'}</p></div> : <div aria-busy={loading} aria-label="Activity history" className="rounded-xl border border-slate-200 bg-white">
       <div className={loading ? 'opacity-60' : undefined}>{page.items.map((item, index) => {
         const date = new Date(item.occurred_at)
         const day = date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
