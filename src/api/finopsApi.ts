@@ -6,6 +6,10 @@ export function setCsrfToken(token: string | null) {
   csrfToken = token
 }
 
+export function getCsrfToken() {
+  return csrfToken
+}
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || 'GET').toUpperCase()
   const response = await fetch(`${API_PREFIX}${path}`, {

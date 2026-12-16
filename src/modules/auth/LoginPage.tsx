@@ -8,6 +8,8 @@ export function LoginPage() {
   const { startGoogleLogin, authError, isAuthenticated } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const next = searchParams.get('next')
+  const safeNext = next && /^\/automations\/mcp\/consent\?request=[A-Za-z0-9_-]{43}$/.test(next) ? next : null
   const googleErrorCode = searchParams.get('auth_error')
   const googleError = googleErrorCode === 'not_authorized' || authError
     ? {
@@ -22,9 +24,9 @@ export function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/')
+      navigate(safeNext ? safeNext.slice('/automations'.length) : '/')
     }
-  }, [isAuthenticated, navigate])
+  }, [isAuthenticated, navigate, safeNext])
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-hq-gray px-4 py-10">
@@ -43,7 +45,7 @@ export function LoginPage() {
               {googleError.message && <p className="mt-1 leading-relaxed">{googleError.message}</p>}
             </div>
           )}
-          <Button type="button" className="min-h-12 w-full" onClick={startGoogleLogin}>
+          <Button type="button" className="min-h-12 w-full" onClick={() => startGoogleLogin(safeNext || undefined)}>
             Continue with Google
           </Button>
         </section>

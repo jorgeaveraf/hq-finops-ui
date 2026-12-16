@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Activity, ChevronDown, Home, LogOut, PlugZap, UserRound, Users } from 'lucide-react'
+import { Activity, ChevronDown, Code2, Home, LogOut, PlugZap, UserRound, Users } from 'lucide-react'
 import { useAuth } from '../modules/auth/useAuth'
 import hqLogo from '../assets/hq-logo.png'
 
@@ -11,6 +11,7 @@ const navItems = [
 ]
 const activityNavItem = { to: '/access/activity', label: 'Activity', icon: Activity }
 const usersNavItem = { to: '/access/users', label: 'People and access', icon: Users }
+const developerNavItem = { to: '/developer', label: 'QBO API Explorer', icon: Code2 }
 
 function AccountMenu({ compact = false, mobile = false }: { compact?: boolean; mobile?: boolean }) {
   const { user, logout, access } = useAuth()
@@ -85,7 +86,7 @@ function AccountMenu({ compact = false, mobile = false }: { compact?: boolean; m
         onFocus={() => setShowEmail(true)}
         onBlur={() => setShowEmail(false)}
         onClick={() => { setShowEmail(false); setOpen((current) => !current) }}
-        className={`flex items-center gap-3 overflow-hidden rounded-xl py-2 text-left transition-colors hover:bg-teal-50 focus-visible:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal ${open ? 'bg-teal-50' : ''} ${mobile ? 'w-12 px-2' : 'w-full px-3'}`}
+        className={`flex h-12 items-center gap-3 overflow-hidden rounded-xl text-left transition-colors hover:bg-teal-50 focus-visible:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hq-teal ${open ? 'bg-teal-50' : ''} ${mobile ? 'w-12 px-2' : 'w-full px-3'}`}
       >
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-100 text-sm font-semibold text-hq-teal">
           {user?.name?.[0]?.toUpperCase() ?? 'F'}
@@ -155,6 +156,7 @@ export function AppLayout() {
     ...(canReadClients ? navItems : navItems.filter((item) => item.to !== '/qbo/clients')),
     ...(access?.user.role === 'Admin' && access.effective_grants.some((grant) => grant.operation === 'access.manage' && !grant.client_id && !grant.environment) ? [usersNavItem] : []),
     ...(access?.user.role === 'Admin' && access.effective_grants.some((grant) => grant.operation === 'activity.read' && !grant.client_id && !grant.environment) ? [activityNavItem] : []),
+    developerNavItem,
   ]
 
   const cancelHover = () => {
@@ -200,7 +202,7 @@ export function AppLayout() {
           onBlurCapture={(event) => { if (!pinned && !event.currentTarget.contains(event.relatedTarget as Node)) setTemporaryOpen(false) }}
           onKeyDown={(event) => { if (event.key === 'Escape') { cancelHover(); setPinned(false); setTemporaryOpen(false) } }}
         >
-          <div className="flex min-h-20 items-center gap-3 overflow-hidden border-b border-slate-100 px-5">
+          <div className="flex h-20 shrink-0 items-center gap-3 overflow-hidden border-b border-slate-100 px-5">
             <img src={hqLogo} alt="HQ" className="h-10 w-10 shrink-0 rounded-full object-contain" />
             <div aria-hidden={!expanded} className={`min-w-0 flex-1 shrink-0 whitespace-nowrap transition-[opacity,transform] motion-reduce:transition-none ${expanded ? 'translate-x-0 opacity-100 duration-200 delay-75' : 'pointer-events-none -translate-x-1 opacity-0 duration-100'}`}><p className="text-sm font-semibold text-hq-teal">Headquarters</p><p className="text-sm font-semibold text-slate-900">FinOps Console</p></div>
           </div>
@@ -209,9 +211,10 @@ export function AppLayout() {
               const Icon = item.icon
               return (
                 <div key={item.to}>
-                {(item.to === '/access/users' || item.to === '/access/activity' && !items.some((entry) => entry.to === '/access/users')) && <div className="mb-2 mt-5 border-t border-slate-200 pt-4"><span className={`px-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500 ${expanded ? '' : 'sr-only'}`}>Administration</span></div>}
+                {(item.to === '/access/users' || item.to === '/access/activity' && !items.some((entry) => entry.to === '/access/users')) && <div className="mb-2 mt-5 flex h-9 items-end overflow-hidden whitespace-nowrap border-t border-slate-200 px-4 pb-0.5"><span aria-hidden={!expanded} className={`text-[10px] font-semibold uppercase tracking-wider text-slate-500 transition-opacity ${expanded ? 'opacity-100' : 'opacity-0'}`}>Administration</span></div>}
+                {item.to === '/developer' && <div className="mb-2 mt-5 flex h-9 items-end overflow-hidden whitespace-nowrap border-t border-slate-200 px-4 pb-0.5"><span aria-hidden={!expanded} className={`text-[10px] font-semibold uppercase tracking-wider text-slate-500 transition-opacity ${expanded ? 'opacity-100' : 'opacity-0'}`}>Developer tools</span></div>}
                 <NavLink end={item.to === '/'} to={item.to} aria-label={item.label} title={expanded ? undefined : item.label} className={({ isActive }) => [
-                  'flex items-center gap-3 overflow-hidden whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition-colors',
+                  'flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-xl px-4 text-sm font-medium transition-colors',
                   isActive ? 'bg-hq-teal text-white shadow' : 'text-slate-700 hover:bg-slate-100',
                 ].join(' ')}>
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" /><span aria-hidden={!expanded} className={`shrink-0 transition-[opacity,transform] motion-reduce:transition-none ${expanded ? 'translate-x-0 opacity-100 duration-200 delay-75' : 'pointer-events-none -translate-x-1 opacity-0 duration-100'}`}>{item.label}</span>
@@ -229,7 +232,7 @@ export function AppLayout() {
           <div className="flex items-center gap-2 font-semibold text-slate-900"><img src={hqLogo} alt="HQ" className="h-9 w-9 rounded-full object-contain" />QBO Gateway</div>
           <AccountMenu compact mobile />
         </header>
-        <nav ref={mobileNavRef} aria-label="Mobile navigation" className="flex w-full gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
+        <nav ref={mobileNavRef} aria-label="Mobile navigation" className="mobile-app-nav flex w-full gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
           {items.map((item) => {
             const Icon = item.icon
             return <NavLink key={item.to} to={item.to} className={({ isActive }) => [
