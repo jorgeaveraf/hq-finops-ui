@@ -102,7 +102,7 @@ function AccountMenu({ compact = false, mobile = false }: { compact?: boolean; m
             {user?.email && <p className="truncate text-xs text-slate-600">{user.email}</p>}
           </div>
           <div className="border-b border-slate-100 py-1">
-            <NavLink end to="/access" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-100"><UserRound size={16} aria-hidden="true" />My account</NavLink>
+            <NavLink end to="/access" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-hq-teal"><UserRound size={16} aria-hidden="true" />My account</NavLink>
           </div>
           <button type="button" onClick={() => { setOpen(false); setSignOutError(null); setConfirmOpen(true) }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-600">
             <LogOut className="h-4 w-4" aria-hidden="true" />Sign out
@@ -223,7 +223,7 @@ export function AppLayout() {
                 {item.to === '/developer' && <div className="mb-2 mt-5 flex h-9 items-end overflow-hidden whitespace-nowrap border-t border-slate-200 px-4 pb-0.5"><span aria-hidden={!expanded} className={`text-[10px] font-semibold uppercase tracking-wider text-slate-500 transition-opacity ${expanded ? 'opacity-100' : 'opacity-0'}`}>Developer tools</span></div>}
                 <NavLink end={item.to === '/'} to={item.to} aria-label={item.label} title={expanded ? undefined : item.label} className={({ isActive }) => [
                   'flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-xl px-4 text-sm font-medium transition-colors',
-                  isActive ? 'bg-hq-teal text-white shadow' : 'text-slate-700 hover:bg-slate-100',
+                  isActive ? 'bg-hq-teal text-white shadow' : 'text-slate-700 hover:bg-slate-100 hover:text-hq-teal',
                 ].join(' ')}>
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" /><span aria-hidden={!expanded} className={`shrink-0 transition-[opacity,transform] motion-reduce:transition-none ${expanded ? 'translate-x-0 opacity-100 duration-200 delay-75' : 'pointer-events-none -translate-x-1 opacity-0 duration-100'}`}>{item.label}</span>
                 </NavLink>
@@ -245,7 +245,7 @@ export function AppLayout() {
             const Icon = item.icon
             return <NavLink key={item.to} to={item.to} className={({ isActive }) => [
               'flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-center text-xs font-medium sm:text-sm',
-              isActive ? 'bg-hq-teal text-white' : 'text-slate-700 hover:bg-slate-100',
+              isActive ? 'bg-hq-teal text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-hq-teal',
             ].join(' ')}><Icon className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="min-w-0">{item.label}</span></NavLink>
           })}
         </nav>

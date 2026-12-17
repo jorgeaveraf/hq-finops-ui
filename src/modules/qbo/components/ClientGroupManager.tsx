@@ -198,7 +198,7 @@ export function ClientGroupManager({ group, label, entityCount, canDelete, desti
     <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto overscroll-contain border-y border-slate-200">
       {impact.entities.map((entity) => {
         const selected = selectedIds.includes(entity.id)
-        return <li key={entity.id}><button type="button" aria-label={`Select ${entity.display_name || formatEntityName(entity.name)}`} aria-pressed={selected} onClick={() => toggleEntity(entity.id)} className={`flex min-h-10 w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal ${selected ? 'bg-hq-teal/5 text-hq-teal' : 'text-slate-800 hover:bg-slate-50'}`}>
+        return <li key={entity.id}><button type="button" aria-label={`Select ${entity.display_name || formatEntityName(entity.name)}`} aria-pressed={selected} onClick={() => toggleEntity(entity.id)} className={`flex min-h-10 w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal ${selected ? 'bg-hq-teal/5 text-hq-teal' : 'text-slate-800 hover:bg-slate-50 hover:text-hq-teal'}`}>
           <span className="min-w-0 flex-1 truncate font-medium">{entity.display_name || formatEntityName(entity.name)}</span>
           {entity.connection_state === 'connected' && <span className={`shrink-0 text-xs ${selected ? 'text-hq-teal' : 'text-slate-500'}`}>Connected</span>}
           <span className="flex h-4 w-4 shrink-0 items-center justify-center">{selected && <Check aria-hidden="true" className="h-4 w-4 text-hq-teal" />}</span>
@@ -208,7 +208,7 @@ export function ClientGroupManager({ group, label, entityCount, canDelete, desti
   </div>
 
   return <>
-    <button ref={triggerRef} type="button" aria-label={`Client actions for ${label}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={toggleMenu} className={`shrink-0 rounded-lg p-2 transition-colors hover:text-hq-teal focus-visible:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal ${menuOpen ? 'text-hq-teal' : 'text-slate-500'}`}>
+    <button ref={triggerRef} type="button" aria-label={`Client actions for ${label}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={toggleMenu} className={`shrink-0 rounded-lg p-2 transition-colors hover:bg-slate-100 hover:text-hq-teal focus-visible:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal ${menuOpen ? 'text-hq-teal' : 'text-slate-500'}`}>
       <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
     </button>
     {menuOpen && createPortal(<div ref={menuRef} role="menu" aria-label={`Actions for ${label}`} onKeyDown={(event) => {
