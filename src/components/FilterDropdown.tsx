@@ -181,7 +181,7 @@ export function FilterDropdown({
               aria-selected={value === option.value}
               tabIndex={-1}
               type="button"
-              className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm focus:outline-none ${index === activeIndex ? 'bg-hq-teal/10 text-slate-900' : value === option.value ? 'bg-hq-teal/5 text-hq-teal' : 'text-slate-800 hover:bg-slate-50'}`}
+              className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm focus:outline-none ${index === activeIndex ? 'bg-hq-teal/10 text-hq-teal' : value === option.value ? 'bg-hq-teal/5 text-hq-teal' : 'text-slate-800 hover:bg-slate-50 hover:text-hq-teal'}`}
               onClick={() => select(option)}
             >
               <span className="min-w-0 break-words">{option.label}</span>
@@ -196,7 +196,7 @@ export function FilterDropdown({
               aria-selected={value === lastOption.value}
               tabIndex={-1}
               type="button"
-              className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold focus:outline-none ${footerOption ? 'text-slate-700' : 'text-hq-teal'} ${activeIndex === options.length ? 'bg-hq-teal/15' : 'hover:bg-hq-teal/10'}`}
+              className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold focus:outline-none ${footerOption ? 'text-slate-700' : 'text-hq-teal'} ${activeIndex === options.length ? 'bg-hq-teal/15 text-hq-teal' : 'hover:bg-hq-teal/10 hover:text-hq-teal'}`}
               onClick={() => select(lastOption)}
             >
               {footerOption ? <CalendarDays className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" /> : <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}

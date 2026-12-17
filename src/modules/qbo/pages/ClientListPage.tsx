@@ -319,7 +319,7 @@ export function ClientListPage({ readOnly = false }: { readOnly?: boolean }) {
               )}
               </div>
               <div className="mt-4 border-t border-slate-200 pt-3">
-                <button type="button" aria-expanded={moreFiltersOpen} aria-controls="entity-more-filters" onClick={() => setMoreFiltersOpen((open) => !open)} className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left text-sm font-semibold text-slate-700 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal">
+                <button type="button" aria-expanded={moreFiltersOpen} aria-controls="entity-more-filters" onClick={() => setMoreFiltersOpen((open) => !open)} className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100 hover:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal">
                   <ChevronDown className={`h-4 w-4 transition-transform ${moreFiltersOpen ? '' : '-rotate-90'}`} aria-hidden="true" />
                   More filters
                   {additionalFilterCount > 0 && <span className="rounded-full bg-hq-teal/10 px-2 py-0.5 text-xs text-hq-teal">{additionalFilterCount} active</span>}
@@ -458,7 +458,7 @@ function ClientGroup({ group, filtered, collapsed, onToggle, returnState, canAdd
           className="group flex min-h-14 w-full min-w-0 items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-100 focus-visible:relative focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-hq-teal"
         >
           <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${collapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
-          <span className={`client-group-name min-w-0 flex-1 truncate text-sm font-semibold ${group.key === UNASSIGNED_FILTER ? 'text-slate-600' : 'text-slate-900 group-hover:text-hq-teal'}`}>{group.label}</span>
+          <span className={`client-group-name min-w-0 flex-1 truncate text-sm font-semibold group-hover:text-hq-teal ${group.key === UNASSIGNED_FILTER ? 'text-slate-600' : 'text-slate-900'}`}>{group.label}</span>
           <span className="client-group-count shrink-0 text-xs font-medium text-slate-500">{displayedCount} <span className="client-group-count-unit">{displayedCount === 1 ? 'entity' : 'entities'}</span></span>
         </button>
       </h3>

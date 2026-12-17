@@ -62,8 +62,8 @@ export function CompanyPicker({ value, options, onChange, onOpen, loading = fals
       aria-expanded={expanded} aria-controls={expanded ? `${id}-options` : undefined} aria-invalid={requiredError || undefined}
       aria-describedby={requiredError ? errorMessageId : undefined}
       onClick={() => { setQuery(''); if (!expanded) onOpen?.(); setOpen((current) => !current) }}
-      className={`input-base flex min-h-11 w-full items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-hq-teal/30 ${requiredError ? '!border-rose-500 focus-visible:!ring-rose-500/30' : ''} ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70' : 'hover:border-slate-300'}`}>
-      <span id={`${id}-value`} className={`truncate ${selected ? 'text-slate-900' : 'text-slate-500'}`}>{disabled ? disabledMessage : selected?.label ?? 'Choose a company'}</span>
+      className={`input-base group flex min-h-11 w-full items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-hq-teal/30 ${requiredError ? '!border-rose-500 focus-visible:!ring-rose-500/30' : ''} ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70' : 'hover:border-slate-300 hover:bg-slate-50'}`}>
+      <span id={`${id}-value`} className={`truncate ${selected ? 'text-slate-900' : 'text-slate-500'} ${disabled ? '' : 'group-hover:text-hq-teal group-focus-visible:text-hq-teal'}`}>{disabled ? disabledMessage : selected?.label ?? 'Choose a company'}</span>
       {disabled ? <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
         : <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />}
     </button>
@@ -91,7 +91,7 @@ export function CompanyPicker({ value, options, onChange, onOpen, loading = fals
             else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); moveOption(index, event.key === 'ArrowDown' ? 1 : -1) }
             else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); optionRefs.current[event.key === 'Home' ? 0 : matches.length - 1]?.focus() }
           }}
-          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 focus:bg-hq-teal/10 focus:outline-none">
+          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 hover:text-hq-teal focus:bg-hq-teal/10 focus:text-hq-teal focus:outline-none">
           <span className="min-w-0 truncate">{option.label}</span>
           {value === option.value && <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-hq-teal" />}
         </button>) : <p className="px-3 py-2 text-sm text-slate-500">No entities found</p>}

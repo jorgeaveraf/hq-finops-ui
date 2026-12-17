@@ -91,8 +91,8 @@ export function EntityIntegrations({ clientId }: { clientId: string }) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><h2 id="entity-integrations" className="text-lg font-semibold text-slate-900">Integrations</h2>
           {response && <span className="text-xs text-slate-500">{items.length} active {items.length === 1 ? 'key' : 'keys'}</span>}</div>
         {response?.can_view_others && <div className="inline-flex rounded-lg border border-slate-200 p-1" aria-label="Integration owners">
-          <button type="button" onClick={() => setFilter('all')} aria-pressed={filter === 'all'} className={`rounded-md px-3 py-1.5 text-sm ${filter === 'all' ? 'bg-hq-teal text-white' : 'text-slate-600 hover:bg-slate-50'}`}>All</button>
-          <button type="button" onClick={() => setFilter('mine')} aria-pressed={filter === 'mine'} className={`rounded-md px-3 py-1.5 text-sm ${filter === 'mine' ? 'bg-hq-teal text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Mine</button>
+          <button type="button" onClick={() => setFilter('all')} aria-pressed={filter === 'all'} className={`rounded-md px-3 py-1.5 text-sm ${filter === 'all' ? 'bg-hq-teal text-white' : 'text-slate-600 hover:bg-slate-50 hover:text-hq-teal'}`}>All</button>
+          <button type="button" onClick={() => setFilter('mine')} aria-pressed={filter === 'mine'} className={`rounded-md px-3 py-1.5 text-sm ${filter === 'mine' ? 'bg-hq-teal text-white' : 'text-slate-600 hover:bg-slate-50 hover:text-hq-teal'}`}>Mine</button>
         </div>}
       </div>
       {error ? <p role="alert" className="border-t border-slate-100 px-6 py-5 text-sm text-rose-700">Integrations could not be loaded. Try refreshing the page.</p>

@@ -228,7 +228,7 @@ export function CreateClientPage() {
             />
 
             <details id="advanced-options" className="rounded-xl border border-slate-200 bg-slate-50/60 transition-colors hover:border-hq-teal/40 hover:bg-hq-teal/5 focus-within:border-hq-teal/40">
-              <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold text-slate-700 transition-colors hover:text-hq-teal focus-visible:bg-hq-teal/5 focus-visible:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal">Advanced options</summary>
+              <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-hq-teal/5 hover:text-hq-teal focus-visible:bg-hq-teal/5 focus-visible:text-hq-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-hq-teal">Advanced options</summary>
               <div className="space-y-2 border-t border-slate-200 px-4 pb-4 pt-3">
                 <label htmlFor="entity-extra" className="label">Additional fields (JSON)</label>
                 <textarea

@@ -29,11 +29,11 @@
 :root[data-theme='dark'] .mcp-connect-auth-options button[aria-pressed=true]{background:var(--theme-accent-fill);color:#fff}
 .mcp-connect-client-picker{width:100%;max-width:100%}
 .mcp-connect-client-picker>button{display:flex;width:100%;min-height:42px;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border:1px solid var(--theme-border,#dbe4ed);border-radius:9px;background:var(--theme-surface,#fff);color:var(--theme-text,#172b3b);font-size:14px;text-align:left}
-.mcp-connect-client-picker>button:hover,.mcp-connect-client-picker>button[aria-expanded=true]{border-color:var(--theme-accent,#148c8b)}
+.mcp-connect-client-picker>button:hover,.mcp-connect-client-picker>button[aria-expanded=true]{border-color:var(--theme-accent,#148c8b);background:var(--theme-surface-hover,#edf3f7);color:var(--theme-accent,#0f766e)}
 .mcp-connect-client-picker>button svg{flex:none;color:var(--theme-text-muted,#64748b);transition:transform .15s ease}
 .mcp-connect-client-options{position:fixed;z-index:90;overflow-y:auto;padding:4px;border:1px solid var(--theme-border,#dbe4ed);border-radius:9px;background:var(--theme-surface,#fff);box-shadow:0 10px 24px rgb(7 23 34 / 15%)}
 .mcp-connect-client-options>button{display:flex;width:100%;min-height:36px;align-items:center;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:6px;color:var(--theme-text,#172b3b);font-size:14px;text-align:left}
-.mcp-connect-client-options>button:hover,.mcp-connect-client-options>button:focus-visible{background:var(--theme-surface-hover,#edf3f7)}
+.mcp-connect-client-options>button:hover,.mcp-connect-client-options>button:focus-visible{background:var(--theme-surface-hover,#edf3f7);color:var(--theme-accent,#0f766e)}
 .mcp-connect-client-options>button[aria-selected=true]{color:var(--theme-accent,#0f6d6d);font-weight:650}
 .mcp-connect-client-options>button svg{flex:none}
 
