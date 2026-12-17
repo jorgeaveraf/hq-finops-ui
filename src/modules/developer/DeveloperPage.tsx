@@ -362,7 +362,7 @@ export function DeveloperPage() {
                 setMode(option); setSchema(null); setValidatedCompanyId(null); setKeyVerified(false); setError(null); setLoading(option === 'oauth' || Boolean(apiKey.trim()))
                 resetCompanies(); setCompanyRequired(false)
               }} className={`min-w-0 flex-1 rounded-[10px] px-2 py-1.5 text-xs font-semibold transition-colors ${mode === option
-                ? 'bg-hq-teal text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+                ? 'bg-hq-teal text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-hq-teal'}`}>
               {option === 'api-key' ? 'API key' : 'OAuth'}
             </button>)}
           </div>

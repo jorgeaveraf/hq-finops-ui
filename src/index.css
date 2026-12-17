@@ -181,6 +181,9 @@ body {
 :root[data-theme='dark'] :is(.hover\:text-slate-900:hover, .hover\:text-slate-800:hover) { color: var(--theme-text); }
 :root[data-theme='dark'] .hover\:text-slate-600:hover { color: var(--theme-text-secondary); }
 :root[data-theme='dark'] .hover\:text-hq-teal:hover { color: #c0dbe8; }
+:root[data-theme='dark'] .focus\:text-hq-teal:focus { color: var(--theme-accent); }
+:root[data-theme='dark'] .group:hover .group-hover\:text-hq-teal,
+:root[data-theme='dark'] .group:focus-visible .group-focus-visible\:text-hq-teal { color: var(--theme-accent); }
 :root[data-theme='dark'] .hover\:text-amber-950:hover { color: #ffe1a6; }
 :root[data-theme='dark'] .focus-visible\:bg-teal-50:focus-visible { background-color: var(--theme-selected); }
 :root[data-theme='dark'] :is(.focus\:border-hq-teal:focus, .hover\:border-hq-teal\/40:hover) { border-color: var(--theme-accent-border); }
