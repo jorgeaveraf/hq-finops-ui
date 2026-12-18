@@ -1,0 +1,19 @@
+{
+  "bootstrap": "HEALTHY",
+  "enabled_at": 1797626515,
+  "id": "21cf8dd9-043d-4263-a679-630acd24e132",
+  "ledger_schema": 1,
+  "schema": 1,
+  "trust": "GENERATED",
+  "evidence": [
+    "README.md",
+    "AGENTS.md",
+    "package.json",
+    "Dockerfile",
+    "src/tests/client-display-labels.test.ts",
+    "src/tests/connection-status.test.ts",
+    ".github/workflows/ci.yml"
+  ],
+  "reviewed_at": "2026-12-18",
+  "reviewed_commit": "1dc83a2a329195dcc5d6ad3f78bc80b8769ef908"
+}
