@@ -6,6 +6,7 @@ export const permissionNames: Record<string, string> = {
   'qbo.entity.read': 'Read QuickBooks data for entity', 'qbo.entity.edit': 'Edit QuickBooks data for entity',
   'qbo.entity.delete': 'Delete QuickBooks data for entity',
   'keys.admin': 'Administer API keys', 'connection.read': 'View connection status',
+  'service_keys.manage': 'Manage service API keys',
   'connection.connect': 'Connect QuickBooks', 'connection.check': 'Check connections',
   'connection.rotate': 'Renew connections',
 }

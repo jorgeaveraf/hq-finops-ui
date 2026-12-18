@@ -34,15 +34,17 @@ const operations: Operation[] = [
   { value: 'access.manage', label: 'Manage people', roles: ['Admin'], global: true },
   { value: 'entities.manage', label: 'Manage entities in FinOps', roles: ['Admin'], global: true },
   { value: 'activity.read', label: 'Read Activity', roles: ['Admin'], global: true },
+  { value: 'service_keys.manage', label: 'Manage service API keys', roles: ['Admin'], global: true },
 ]
 const compactPermissionLabels: Record<string, string> = {
   'client.read': 'View (legacy)', 'qbo.entity.read': 'Read', 'qbo.entity.edit': 'Edit',
-  'qbo.entity.delete': 'Delete', 'access.manage': 'Manage people', 'entities.manage': 'Manage entities', 'activity.read': 'Activity', 'keys.admin': 'API keys',
+  'qbo.entity.delete': 'Delete', 'access.manage': 'Manage people', 'entities.manage': 'Manage entities', 'activity.read': 'Activity', 'keys.admin': 'API keys', 'service_keys.manage': 'Service API keys',
 }
 const adminPermissionDescriptions: Record<string, string> = {
   'access.manage': 'Invite people and manage their access.',
   'entities.manage': 'Create and manage entities; view integrations and issue entity-admin keys.',
   'activity.read': 'View activity history and event details.',
+  'service_keys.manage': 'Create, replace and revoke organization-owned service API keys.',
 }
 const grantKey = (grant: GrantDraft) => `${grant.operation}|${grant.client_id ?? ''}|${grant.environment ?? ''}`
 const recommendedFor = (role: AccessUser['role']) => role === 'Viewer' ? ['qbo.entity.read'] : ['qbo.entity.read', 'qbo.entity.edit']
@@ -58,7 +60,7 @@ const createGrants = (scope: 'all' | 'specific' | '', entityIds: string[], selec
   return withoutRedundantEntityGrants([...entityGrants, ...administration])
 }
 const itemLabel = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
-const isAdministration = (operation: string) => ['access.manage', 'entities.manage', 'activity.read', 'keys.admin'].includes(operation)
+const isAdministration = (operation: string) => ['access.manage', 'entities.manage', 'activity.read', 'keys.admin', 'service_keys.manage'].includes(operation)
 const grantScope = (grant: GrantDraft, clients: QboClient[]) => {
   const client = clients.find((item) => item.id === grant.client_id)
   const scope = isAdministration(grant.operation) ? 'FinOps console' : client ? entityName(client) : grant.client_id ? 'Assigned entity (name unavailable)' : 'All entities'

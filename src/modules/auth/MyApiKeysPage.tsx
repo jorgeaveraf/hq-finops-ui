@@ -5,6 +5,7 @@ import { apiRequest } from '../../api/finopsApi'
 import { useAuth } from './useAuth'
 import { AccountNavigation } from './AccountNavigation'
 import { KeyExpiryPicker, type ExpiryChoice } from './KeyExpiryPicker'
+import { KeyQboAccessLevel } from './KeyQboAccessLevel'
 import { ConfirmDangerModal } from '../../components/ConfirmDangerModal'
 import { modalEnterAction } from '../../components/modalEnterAction'
 import { FilterDropdown } from '../../components/FilterDropdown'
@@ -426,10 +427,8 @@ export function MyApiKeysPage() {
     if (!readGrant) return <p className="text-sm text-slate-600">Entity details only — no QuickBooks data access is available from your account.</p>
     const hasRead = selectedKeys.has(grantKey(readGrant))
     const hasEdit = Boolean(editGrant && selectedKeys.has(grantKey(editGrant)))
-    return <div role="group" aria-label={`${label} QBO access level`} className="grid gap-2 sm:grid-cols-2">
-      <button type="button" aria-label="Read" aria-pressed={hasRead} aria-disabled={hasEdit || undefined} disabled={hasEdit} onClick={() => toggleAccess(choices, 'read')} className={`rounded-lg border px-3 py-2.5 text-left text-sm font-semibold ${hasRead ? 'border-hq-teal bg-teal-50 text-hq-teal' : 'border-slate-200 text-slate-800 hover:border-hq-teal hover:bg-slate-50 hover:text-hq-teal'} disabled:cursor-default`}>Read{hasRead && hasEdit && <span className="mt-0.5 block text-xs font-normal text-slate-600">Required</span>}</button>
-      {editGrant && <button type="button" aria-pressed={hasEdit} onClick={() => toggleAccess(choices, 'edit')} className={`rounded-lg border px-3 py-2.5 text-left text-sm font-semibold ${hasEdit ? 'border-hq-teal bg-teal-50 text-hq-teal' : 'border-slate-200 text-slate-800 hover:border-hq-teal hover:bg-slate-50 hover:text-hq-teal'}`}>Edit</button>}
-    </div>
+    return <KeyQboAccessLevel label={label} read={hasRead} edit={hasEdit} canEdit={Boolean(editGrant)}
+      onRead={() => toggleAccess(choices, 'read')} onEdit={() => toggleAccess(choices, 'edit')} />
   }
   const choosePurpose = (next: 'qbo' | 'entities') => {
     setPurpose(next)

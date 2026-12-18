@@ -10,8 +10,8 @@ import { ArrowUpRight, Building2, ChevronDown, Moon, ShieldCheck, Sun } from 'lu
 import { useTheme } from '../../theme'
 import { disambiguatedEntityName, matchesEntityOrClient } from './entityClientGroups'
 
-const administrative = new Set(['access.manage', 'keys.admin', 'activity.read', 'entities.manage'])
-const administrationDestinations: Record<string, string> = { 'access.manage': '/access/users', 'activity.read': '/access/activity', 'entities.manage': '/qbo/clients' }
+const administrative = new Set(['access.manage', 'keys.admin', 'service_keys.manage', 'activity.read', 'entities.manage'])
+const administrationDestinations: Record<string, string> = { 'access.manage': '/access/users', 'activity.read': '/access/activity', 'entities.manage': '/qbo/clients', 'service_keys.manage': '/access/service-keys' }
 const compactPermission = (value: string) => ({ 'View entity in FinOps': 'Entity details only', 'Read QuickBooks data for entity': 'Read', 'Edit QuickBooks data for entity': 'Edit', 'Delete QuickBooks data for entity': 'Delete', 'Manage entities in FinOps': 'Manage entities' } as Record<string, string>)[value] ?? value
 const permissionOrder = ['Read', 'Edit', 'Delete']
 const collapsedEntityCount = 3
