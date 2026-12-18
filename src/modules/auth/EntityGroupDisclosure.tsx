@@ -2,9 +2,11 @@ import { ChevronDown } from 'lucide-react'
 
 export function EntityGroupControls({ keys, collapsed, onChange }: { keys: string[]; collapsed: Set<string>; onChange: (next: Set<string>) => void }) {
   if (!keys.length) return null
-  return <div className="mt-2 flex justify-end gap-3 text-xs font-medium">
-    <button type="button" onClick={() => onChange(new Set())} disabled={!keys.some((key) => collapsed.has(key))} className="text-hq-teal hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline">Expand all</button>
-    <button type="button" onClick={() => onChange(new Set(keys))} disabled={keys.every((key) => collapsed.has(key))} className="text-hq-teal hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline">Collapse all</button>
+  const canExpand = keys.some((key) => collapsed.has(key))
+  return <div className="mt-2 flex justify-end text-xs font-medium">
+    <button type="button" onClick={() => onChange(canExpand ? new Set() : new Set(keys))} className="text-hq-teal hover:underline">
+      {canExpand ? 'Expand all' : 'Collapse all'}
+    </button>
   </div>
 }
 

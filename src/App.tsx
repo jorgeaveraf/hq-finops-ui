@@ -7,6 +7,8 @@ import { RequireAdmin } from './modules/auth/RequireAdmin'
 import { RequireClientRead } from './modules/auth/RequireClientRead'
 import { AccessHomePage } from './modules/auth/AccessHomePage'
 import { MyApiKeysPage } from './modules/auth/MyApiKeysPage'
+import { ServiceApiKeysPage } from './modules/auth/ServiceApiKeysPage'
+import { RequireServiceKeysManage } from './modules/auth/RequireServiceKeysManage'
 import { RequireActivityRead } from './modules/auth/RequireActivityRead'
 import { ActivityPage } from './modules/activity/ActivityPage'
 import { AccessAdministrationPage } from './modules/auth/AccessAdministrationPage'
@@ -67,6 +69,7 @@ function App() {
             <Route index element={<DashboardPage />} />
             <Route path="/access" element={<AccessHomePage />} />
             <Route path="/access/keys" element={<MyApiKeysPage />} />
+            <Route element={<RequireServiceKeysManage />}><Route path="/access/service-keys" element={<ServiceApiKeysPage />} /></Route>
             <Route element={<RequireUsersAdmin />}>
               <Route path="/access/users" element={<AccessAdministrationPage />} />
               <Route path="/access/users/:userId" element={<AccessUserDetailPage />} />

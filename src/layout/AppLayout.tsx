@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Activity, ChevronDown, Code2, Home, LogOut, PlugZap, UserRound, Users } from 'lucide-react'
+import { Activity, ChevronDown, Code2, Home, KeyRound, LogOut, PlugZap, UserRound, Users } from 'lucide-react'
 import { useAuth } from '../modules/auth/useAuth'
 import hqLogo from '../assets/hq-logo.png'
 
@@ -12,6 +12,7 @@ const navItems = [
 const activityNavItem = { to: '/access/activity', label: 'Activity', icon: Activity }
 const usersNavItem = { to: '/access/users', label: 'People and access', icon: Users }
 const developerNavItem = { to: '/developer', label: 'QBO API Explorer', icon: Code2 }
+const serviceKeysNavItem = { to: '/access/service-keys', label: 'Service API keys', icon: KeyRound }
 
 function AccountMenu({ compact = false, mobile = false }: { compact?: boolean; mobile?: boolean }) {
   const { user, logout, access } = useAuth()
@@ -157,6 +158,7 @@ export function AppLayout() {
     ...(access?.user.role === 'Admin' && access.effective_grants.some((grant) => grant.operation === 'access.manage' && !grant.client_id && !grant.environment) ? [usersNavItem] : []),
     ...(access?.user.role === 'Admin' && access.effective_grants.some((grant) => grant.operation === 'activity.read' && !grant.client_id && !grant.environment) ? [activityNavItem] : []),
     developerNavItem,
+    ...(access?.user.role === 'Admin' && access.effective_grants.some((grant) => grant.operation === 'service_keys.manage' && !grant.client_id && !grant.environment) ? [serviceKeysNavItem] : []),
   ]
 
   const cancelHover = () => {
